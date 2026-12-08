@@ -1,0 +1,627 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { ScrollTrigger } from "gsap/ScrollTrigger";
+import { motionEngine, prefersReducedMotion } from "@/lib/motion/engine";
+import { RESUME_PUBLIC_PATH } from "@/lib/assets-public";
+import { trackEvent } from "@/lib/analytics/client";
+import { siteConfig } from "@/data/site";
+import { skills } from "@/data/skills";
+import { education } from "@/data/education";
+import { projects } from "@/data/projects";
+
+/**
+ * Portrait asset. The file is not in the repository yet, so everything below
+ * is built to look finished without it: `onError` swaps in the vector
+ * silhouette and the frame keeps its exact proportions either way.
+ */
+const PORTRAIT_SRC = "/images/huzaifa-portrait.png";
+
+/**
+ * Refresh priority for this section.
+ *
+ * CapabilitiesSection (03) runs at 2 and the Selected Work reel (04) at 1,
+ * because both insert or consume pinned height that everything below them is
+ * measured against. About Me adds no pin and no spacer, so it refreshes last
+ * at 0 and can never shift an upstream calculation.
+ */
+const REFRESH_PRIORITY = 0;
+
+/**
+ * Tech stack, resolved from `data/skills.ts` by id rather than retyped here.
+ *
+ * Looking the names up keeps this list honest: if a skill is renamed or
+ * removed from the single source of truth, it changes or disappears here too
+ * instead of lingering as a stale hardcoded string.
+ */
+const FEATURED_SKILL_IDS = [
+  "nextjs",
+  "react",
+  "typescript",
+  "javascript",
+  "gsap",
+  "csharp",
+  "dotnet",
+  "rest",
+  "sqlserver",
+  "flutter",
+] as const;
+
+type IconKey = "frontend" | "backend" | "database" | "mobile" | "testing" | "tools";
+
+/** Category -> glyph, so a new skill picks up a sensible icon automatically. */
+const CATEGORY_ICON: Record<string, IconKey> = {
+  "Frontend Development": "frontend",
+  "Backend Development": "backend",
+  "Mobile Development": "mobile",
+  "Software Testing": "testing",
+  "Tools & Platforms": "tools",
+};
+
+/** Ids that are really datastores, which the category alone cannot tell us. */
+const DATABASE_IDS = new Set(["mysql", "sqlserver"]);
+
+const stack = FEATURED_SKILL_IDS.map((id) => {
+  const skill = skills.find((item) => item.id === id);
+  if (!skill) return null;
+  return {
+    id: skill.id,
+    name: skill.name,
+    icon: DATABASE_IDS.has(skill.id)
+      ? ("database" as IconKey)
+      : (CATEGORY_ICON[skill.category] ?? "tools"),
+  };
+}).filter((item): item is { id: string; name: string; icon: IconKey } => item !== null);
+
+/**
+ * Metric cards.
+ *
+ * Every figure is derived from site data rather than invented: the experience
+ * string is `siteConfig.experienceSummary` split at " of ", the project count
+ * is the real length of `data/projects.ts`, and the location is
+ * `siteConfig.location` abbreviated with `siteConfig.country`.
+ */
+const [experienceValue, experienceLabel] = (() => {
+  const parts = siteConfig.experienceSummary.split(" of ");
+  return parts.length === 2
+    ? [parts[0], parts[1]]
+    : [siteConfig.experienceSummary, "Development Experience"];
+})();
+
+const stats = [
+  { value: experienceValue, label: experienceLabel },
+  {
+    value: `${projects.length} Projects`,
+    label: "Shipped & Tested",
+  },
+  {
+    value: `${siteConfig.location.split(",")[0]}, ${siteConfig.country}`,
+    label: "Base Location",
+  },
+] as const;
+
+function StackIcon({ kind }: { kind: IconKey }) {
+  const common = {
+    width: 14,
+    height: 14,
+    viewBox: "0 0 24 24",
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 1.6,
+    strokeLinecap: "round" as const,
+    strokeLinejoin: "round" as const,
+    "aria-hidden": true,
+    className: "shrink-0 text-cyan-300/70",
+  };
+
+  switch (kind) {
+    case "frontend":
+      return (
+        <svg {...common}>
+          <rect x="3" y="4" width="18" height="16" rx="2" />
+          <path d="M3 9h18" />
+        </svg>
+      );
+    case "backend":
+      return (
+        <svg {...common}>
+          <rect x="3" y="4" width="18" height="7" rx="1.6" />
+          <rect x="3" y="13" width="18" height="7" rx="1.6" />
+          <path d="M7 7.5h.01M7 16.5h.01" />
+        </svg>
+      );
+    case "database":
+      return (
+        <svg {...common}>
+          <ellipse cx="12" cy="6" rx="8" ry="3" />
+          <path d="M4 6v12c0 1.66 3.58 3 8 3s8-1.34 8-3V6" />
+          <path d="M4 12c0 1.66 3.58 3 8 3s8-1.34 8-3" />
+        </svg>
+      );
+    case "mobile":
+      return (
+        <svg {...common}>
+          <rect x="7" y="2.5" width="10" height="19" rx="2.2" />
+          <path d="M11 18.5h2" />
+        </svg>
+      );
+    case "testing":
+      return (
+        <svg {...common}>
+          <path d="M12 3l7 3v6c0 4.2-2.9 7.6-7 9-4.1-1.4-7-4.8-7-9V6z" />
+          <path d="M9.3 12l1.9 1.9 3.6-3.7" />
+        </svg>
+      );
+    default:
+      return (
+        <svg {...common}>
+          <path d="M8 6L3 12l5 6" />
+          <path d="M16 6l5 6-5 6" />
+        </svg>
+      );
+  }
+}
+
+/**
+ * Vector stand-in used when the portrait PNG is missing or fails to decode.
+ * Deliberately a flat cyber silhouette rather than a photo-like placeholder,
+ * so it reads as intentional art direction instead of a broken asset.
+ */
+function PortraitFallback() {
+  return (
+    <svg
+      viewBox="0 0 320 400"
+      className="h-full w-full"
+      role="img"
+      aria-label="Portrait placeholder silhouette"
+      preserveAspectRatio="xMidYMax meet"
+    >
+      <defs>
+        <linearGradient id="mhkFallbackBody" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="rgba(34,211,238,0.30)" />
+          <stop offset="70%" stopColor="rgba(14,116,144,0.16)" />
+          <stop offset="100%" stopColor="rgba(14,116,144,0)" />
+        </linearGradient>
+      </defs>
+      <circle
+        cx="160"
+        cy="132"
+        r="62"
+        fill="url(#mhkFallbackBody)"
+        stroke="rgba(34,211,238,0.45)"
+        strokeWidth="1.5"
+      />
+      <path
+        d="M40 400c0-70 54-118 120-118s120 48 120 118z"
+        fill="url(#mhkFallbackBody)"
+        stroke="rgba(34,211,238,0.45)"
+        strokeWidth="1.5"
+      />
+      <path
+        d="M118 300v100M202 300v100"
+        stroke="rgba(34,211,238,0.18)"
+        strokeWidth="1.2"
+      />
+    </svg>
+  );
+}
+
+export function AboutMeHud({
+  headingLevel = "h2",
+  resumeAvailable,
+}: {
+  headingLevel?: "h1" | "h2";
+  resumeAvailable: boolean;
+}) {
+  const sectionRef = useRef<HTMLElement>(null);
+  const [portraitFailed, setPortraitFailed] = useState(false);
+
+  const Heading = headingLevel;
+
+  useEffect(() => {
+    const section = sectionRef.current;
+    if (!section) return;
+
+    // Nothing is hidden before this check, so a reduced-motion visitor simply
+    // keeps the fully painted section.
+    if (prefersReducedMotion()) return;
+
+    const gsap = motionEngine();
+
+    const ctx = gsap.context(() => {
+      const frame = section.querySelector<HTMLElement>("[data-about-frame]");
+      const blocks = gsap.utils.toArray<HTMLElement>("[data-about-reveal]");
+
+      // One trigger drives both columns, so the portrait and the copy can
+      // never drift apart or fire on two different scroll positions.
+      const tl = gsap.timeline({
+        scrollTrigger: {
+          trigger: section,
+          start: "top 80%",
+          once: true,
+          refreshPriority: REFRESH_PRIORITY,
+        },
+      });
+
+      if (frame) {
+        tl.fromTo(
+          frame,
+          { x: -32, opacity: 0 },
+          { x: 0, opacity: 1, duration: 0.85, ease: "power3.out", force3D: true },
+          0,
+        );
+      }
+
+      if (blocks.length) {
+        tl.fromTo(
+          blocks,
+          { y: 24, opacity: 0 },
+          {
+            y: 0,
+            opacity: 1,
+            duration: 0.75,
+            stagger: 0.08,
+            ease: "power3.out",
+            force3D: true,
+            // Transforms are dropped once the reveal is done so nothing in
+            // this section keeps a matrix on it while the visitor scrolls.
+            clearProps: "transform",
+          },
+          0.12,
+        );
+      }
+    }, section);
+
+    return () => {
+      ctx.revert();
+      ScrollTrigger.refresh();
+    };
+  }, []);
+
+  const credential = education[0];
+
+  return (
+    <section
+      ref={sectionRef}
+      id="about"
+      className="relative w-full overflow-hidden border-b border-white/10 bg-transparent px-6 py-24 sm:px-12 lg:px-16 lg:py-32"
+    >
+      {/*
+        Float keyframes are declared locally instead of in globals.css so this
+        section stays self-contained and the shared stylesheet is untouched.
+        The names are prefixed to guarantee they cannot collide.
+      */}
+      <style>{`
+        @keyframes mhkHudFloatA { 0%,100% { transform: translate3d(0,0,0); } 50% { transform: translate3d(0,-7px,0); } }
+        @keyframes mhkHudFloatB { 0%,100% { transform: translate3d(0,0,0); } 50% { transform: translate3d(0,6px,0); } }
+        .mhk-float-a { animation: mhkHudFloatA 6.5s ease-in-out infinite; }
+        .mhk-float-b { animation: mhkHudFloatB 7.5s ease-in-out infinite; }
+        .mhk-float-c { animation: mhkHudFloatA 8s ease-in-out infinite 0.8s; }
+        @media (prefers-reduced-motion: reduce) {
+          .mhk-float-a, .mhk-float-b, .mhk-float-c { animation: none; }
+        }
+      `}</style>
+
+      {/* Architectural grid. Faint enough to read as texture, not as a table. */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 bg-[linear-gradient(to_right,rgba(34,211,238,0.04)_1px,transparent_1px),linear-gradient(to_bottom,rgba(34,211,238,0.04)_1px,transparent_1px)] bg-[size:64px_64px]"
+      />
+      {/* Ambient teal wash, centred on the left-hand portrait column. */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_28%_50%,rgba(34,211,238,0.14),transparent_55%)]"
+      />
+
+      <div className="relative mx-auto grid max-w-[1380px] grid-cols-1 items-center gap-12 lg:grid-cols-12 lg:gap-14">
+        {/* ============ LEFT: SCI-FI HUD PORTRAIT FRAME ============ */}
+        <div className="lg:col-span-5">
+          <div
+            data-about-frame
+            className="relative mx-auto flex aspect-[4/4.6] w-full max-w-[440px] items-end justify-center"
+          >
+            {/*
+              Chamfered glass backing. The clip-path notches all four corners;
+              the SVG border below traces the identical polygon so the stroke
+              lands exactly on the cut edge instead of near it.
+            */}
+            <div
+              aria-hidden="true"
+              className="absolute inset-0 bg-[linear-gradient(160deg,rgba(14,34,52,0.55),rgba(6,15,26,0.78))] backdrop-blur-xl [clip-path:polygon(0_26px,26px_0,calc(100%-26px)_0,100%_26px,100%_calc(100%-26px),calc(100%-26px)_100%,26px_100%,0_calc(100%-26px))]"
+            />
+
+            {/* Orbital ring, rear half: passes behind the shoulders. */}
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 440 506"
+              preserveAspectRatio="none"
+              className="pointer-events-none absolute inset-0 z-0 h-full w-full"
+            >
+              <defs>
+                <linearGradient id="cyanOrbitGrad" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stopColor="rgba(34,211,238,0)" />
+                  <stop offset="35%" stopColor="rgba(34,211,238,0.75)" />
+                  <stop offset="70%" stopColor="rgba(103,232,249,0.5)" />
+                  <stop offset="100%" stopColor="rgba(34,211,238,0)" />
+                </linearGradient>
+                <filter id="cyanOrbitGlow" x="-25%" y="-25%" width="150%" height="150%">
+                  <feGaussianBlur stdDeviation="3.2" result="blur" />
+                  <feMerge>
+                    <feMergeNode in="blur" />
+                    <feMergeNode in="SourceGraphic" />
+                  </feMerge>
+                </filter>
+              </defs>
+              <ellipse
+                cx="220"
+                cy="332"
+                rx="186"
+                ry="62"
+                transform="rotate(-13 220 332)"
+                fill="none"
+                stroke="url(#cyanOrbitGrad)"
+                strokeWidth="1.5"
+                filter="url(#cyanOrbitGlow)"
+                opacity="0.55"
+              />
+            </svg>
+
+            {/* Portrait sits between the two halves of the ring. */}
+            <div className="relative z-10 flex h-full w-full items-end justify-center overflow-visible">
+              <div className="relative -mt-6 h-full w-full scale-[1.04] [mask-image:linear-gradient(to_bottom,black_82%,transparent_100%)]">
+                {portraitFailed ? (
+                  <PortraitFallback />
+                ) : (
+                  /* eslint-disable-next-line @next/next/no-img-element */
+                  <img
+                    src={PORTRAIT_SRC}
+                    alt="Muhammad Huzaifa Khan"
+                    loading="lazy"
+                    decoding="async"
+                    onError={() => setPortraitFailed(true)}
+                    className="h-full w-full object-contain object-bottom"
+                  />
+                )}
+              </div>
+            </div>
+
+            {/* Orbital ring, front half: crosses in front of the lower torso. */}
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 440 506"
+              preserveAspectRatio="none"
+              className="pointer-events-none absolute inset-0 z-20 h-full w-full"
+            >
+              <path
+                d="M38 356 a186 62 -13 0 0 364 -48"
+                fill="none"
+                stroke="url(#cyanOrbitGrad)"
+                strokeWidth="1.5"
+                filter="url(#cyanOrbitGlow)"
+                opacity="0.9"
+                transform="rotate(-13 220 332)"
+              />
+            </svg>
+
+            {/*
+              Precision frame: the chamfer outline, inner ruler ticks and the
+              two corner reticles. Drawn in one SVG at a 1:1 user-unit scale
+              (non-uniform `preserveAspectRatio` would smear the stroke).
+            */}
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 440 506"
+              preserveAspectRatio="none"
+              className="pointer-events-none absolute inset-0 z-30 h-full w-full"
+            >
+              <polygon
+                points="0,26 26,0 414,0 440,26 440,480 414,506 26,506 0,480"
+                fill="none"
+                stroke="rgba(34,211,238,0.55)"
+                strokeWidth="1.5"
+                vectorEffect="non-scaling-stroke"
+              />
+              {/* Vertical ruler ticks on both inner edges. */}
+              {Array.from({ length: 19 }).map((_, i) => {
+                const y = 60 + i * 21;
+                const long = i % 4 === 0;
+                return (
+                  <g key={y} stroke="rgba(34,211,238,0.38)" strokeWidth="1">
+                    <line x1="10" y1={y} x2={long ? 24 : 17} y2={y} vectorEffect="non-scaling-stroke" />
+                    <line x1="430" y1={y} x2={long ? 416 : 423} y2={y} vectorEffect="non-scaling-stroke" />
+                  </g>
+                );
+              })}
+              {/* Concentric target reticles, upper corners. */}
+              <g fill="none" stroke="rgba(34,211,238,0.5)" strokeWidth="1" vectorEffect="non-scaling-stroke">
+                <circle cx="54" cy="46" r="11" />
+                <circle cx="54" cy="46" r="4.5" />
+                <line x1="54" y1="30" x2="54" y2="38" />
+                <line x1="54" y1="54" x2="54" y2="62" />
+                <circle cx="386" cy="46" r="11" />
+                <circle cx="386" cy="46" r="4.5" />
+                <line x1="370" y1="46" x2="378" y2="46" />
+                <line x1="394" y1="46" x2="402" y2="46" />
+              </g>
+            </svg>
+
+            {/* Floating micro-HUD badges. */}
+            <div
+              aria-hidden="true"
+              className="mhk-float-a absolute -left-3 top-[16%] z-40 rounded-xl border border-cyan-300/25 bg-slate-900/70 p-2.5 shadow-lg backdrop-blur-md"
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" className="text-cyan-300">
+                <circle cx="12" cy="12" r="2.2" fill="currentColor" />
+                <g stroke="currentColor" strokeWidth="1.1" fill="none">
+                  <ellipse cx="12" cy="12" rx="10" ry="4.3" />
+                  <ellipse cx="12" cy="12" rx="10" ry="4.3" transform="rotate(60 12 12)" />
+                  <ellipse cx="12" cy="12" rx="10" ry="4.3" transform="rotate(120 12 12)" />
+                </g>
+              </svg>
+            </div>
+
+            <div
+              aria-hidden="true"
+              className="mhk-float-b absolute -right-3 top-[47%] z-40 rounded-xl border border-cyan-300/25 bg-slate-900/70 px-3 py-2.5 shadow-lg backdrop-blur-md"
+            >
+              <svg width="20" height="16" viewBox="0 0 24 20" fill="none" className="text-cyan-300/90">
+                <g stroke="currentColor" strokeWidth="1.3" strokeLinecap="round">
+                  <line x1="3" y1="4" x2="15" y2="4" />
+                  <line x1="3" y1="10" x2="21" y2="10" />
+                  <line x1="3" y1="16" x2="11" y2="16" />
+                </g>
+              </svg>
+            </div>
+
+            <div
+              aria-hidden="true"
+              className="mhk-float-c absolute -right-2 bottom-[13%] z-40 grid h-10 w-10 place-items-center rounded-xl border border-cyan-300/25 bg-slate-900/70 shadow-lg backdrop-blur-md"
+            >
+              <span className="font-mono text-base font-semibold leading-none text-white">N</span>
+            </div>
+          </div>
+        </div>
+
+        {/* ============ RIGHT: CONTENT ARCHITECTURE ============ */}
+        <div className="lg:col-span-7">
+          <div data-about-reveal>
+            <span className="inline-flex items-center gap-2.5 rounded-full border border-cyan-400/25 bg-cyan-950/50 px-4 py-1.5 font-mono text-xs uppercase tracking-[0.22em] text-cyan-300">
+              <span className="h-2 w-2 rounded-full bg-cyan-400 shadow-[0_0_8px_#22d3ee]" />
+              05 / About Me
+            </span>
+          </div>
+
+          {/*
+            The heading carries no `text-*` utility on purpose. `app/globals.css`
+            sets a font-size on bare `h1`/`h2` OUTSIDE any @layer, and unlayered
+            rules beat Tailwind's layered utilities, so a size class on the
+            element itself is silently dropped. The spans are the size carriers.
+          */}
+          <Heading data-about-reveal className="mt-5 text-balance">
+            <span className="block text-[2.25rem] font-black uppercase leading-[1.03] tracking-tight text-white sm:text-[3rem] xl:text-[3.55rem]">
+              Crafting Systems That
+            </span>
+            <span className="block text-[2.25rem] font-black uppercase leading-[1.03] tracking-tight text-cyan-400 drop-shadow-[0_0_24px_rgba(34,211,238,0.28)] sm:text-[3rem] xl:text-[3.55rem]">
+              Think, Build, and Scale.
+            </span>
+          </Heading>
+
+          <p
+            data-about-reveal
+            className="mt-6 text-base font-medium leading-relaxed text-slate-100 sm:text-lg"
+          >
+            I am a full-stack developer based in {siteConfig.location}, with{" "}
+            {siteConfig.experienceSummary.toLowerCase()} across frontend and backend
+            technologies. I specialize in Next.js, React, TypeScript, and modern web
+            development, and I bring hands-on software testing experience into how I build
+            reliable, user-focused products.
+          </p>
+
+          <p
+            data-about-reveal
+            className="mt-3.5 text-sm leading-[1.7] text-slate-300/85 sm:text-[15px]"
+          >
+            I enjoy working at the intersection of product thinking, clean implementation,
+            and practical quality. My current work as a .NET Developer at{" "}
+            {siteConfig.company} complements previous Next.js and React experience at
+            Hudasoft. I care about building software that is responsive, maintainable, and
+            useful—then checking that it actually behaves the way people expect it to
+            behave.
+          </p>
+
+          {/* Tech stack pills */}
+          <div data-about-reveal className="mt-7 flex flex-wrap gap-2.5">
+            {stack.map((item) => (
+              <span
+                key={item.id}
+                className="inline-flex items-center gap-2 rounded-lg border border-white/10 bg-slate-900/75 px-3.5 py-1.5 text-xs font-medium text-slate-200 transition-colors hover:border-cyan-400/40 sm:text-[13px]"
+              >
+                <StackIcon kind={item.icon} />
+                {item.name}
+              </span>
+            ))}
+          </div>
+
+          {/* Metric stat cards */}
+          <div data-about-reveal className="mt-8 grid grid-cols-1 gap-3.5 sm:grid-cols-3">
+            {stats.map((stat) => (
+              <div
+                key={stat.label}
+                className="rounded-xl border border-white/10 bg-slate-900/65 p-4 backdrop-blur-md"
+              >
+                <p className="text-lg font-semibold leading-tight text-white">{stat.value}</p>
+                <p className="mt-1 font-mono text-[10px] uppercase tracking-[0.16em] text-slate-400">
+                  {stat.label}
+                </p>
+              </div>
+            ))}
+          </div>
+
+          {/*
+            Education is kept because this component is the only place on the
+            site that renders it — dropping it in the redesign would have
+            quietly deleted real content.
+          */}
+          {credential ? (
+            <p
+              data-about-reveal
+              className="mt-5 font-mono text-[11px] uppercase tracking-[0.16em] text-slate-400/80"
+            >
+              <span className="text-cyan-300/70">Education</span> — {credential.credential} ·{" "}
+              {credential.institution} · {credential.startYear}
+              {credential.endYear !== credential.startYear ? `–${credential.endYear}` : ""}
+            </p>
+          ) : null}
+
+          {/* CTAs */}
+          <div data-about-reveal className="mt-8 flex flex-wrap items-center gap-4">
+            {resumeAvailable ? (
+              <a
+                href={RESUME_PUBLIC_PATH}
+                download="Huzaifa-Khan-Resume.pdf"
+                onClick={() => trackEvent("resume_download")}
+                className="inline-flex items-center gap-2 rounded-full bg-white px-6 py-3 text-sm font-semibold text-slate-950 shadow-[0_0_24px_rgba(255,255,255,0.22)] transition-all hover:bg-cyan-50"
+              >
+                Download Resume
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M12 3v12" />
+                  <path d="M7 11l5 5 5-5" />
+                  <path d="M5 21h14" />
+                </svg>
+              </a>
+            ) : (
+              /*
+                The PDF is not published yet (`public/resume/` holds only a
+                README), so a download link would 404. This routes to the
+                resume section, which already explains the status — the same
+                honest fallback ResumePreview uses.
+              */
+              <Link
+                href="/#resume"
+                className="inline-flex items-center gap-2 rounded-full bg-white px-6 py-3 text-sm font-semibold text-slate-950 shadow-[0_0_24px_rgba(255,255,255,0.22)] transition-all hover:bg-cyan-50"
+              >
+                View Resume
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M7 17L17 7" />
+                  <path d="M8 7h9v9" />
+                </svg>
+              </Link>
+            )}
+
+            <Link
+              href="/#contact"
+              className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-slate-900/80 px-6 py-3 text-sm font-medium text-white transition-all hover:border-cyan-400/50"
+            >
+              Let&rsquo;s Collaborate
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M5 12h13" />
+                <path d="M12 5l7 7-7 7" />
+              </svg>
+            </Link>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}

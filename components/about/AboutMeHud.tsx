@@ -393,16 +393,25 @@ export function AboutMeHud({
         <div className="lg:col-span-5">
           <div
             data-about-frame
-            className="relative mx-auto flex aspect-[4/4.6] w-full max-w-[440px] items-end justify-center"
+            className="relative mx-auto flex aspect-[4/4.6] w-full max-w-[480px] items-end justify-center"
           >
             {/*
               Chamfered glass backing. The clip-path notches all four corners;
               the SVG border below traces the identical polygon so the stroke
               lands exactly on the cut edge instead of near it.
+
+              The chamfer is expressed as a percentage, not a pixel length,
+              because the SVG outline's chamfer is 26 units of a 440x506
+              viewBox and therefore scales with the rendered box. A fixed 26px
+              only matched at exactly 440px wide: it was already ~6.7px adrift
+              on a 327px mobile column and would have drifted 2.4px the other
+              way at the new 480px. 26/440 = 5.91% and 26/506 = 5.14% track the
+              SVG at every width, so the stroke sits on the cut edge at any
+              size.
             */}
             <div
               aria-hidden="true"
-              className="absolute inset-0 bg-[linear-gradient(160deg,rgba(14,34,52,0.55),rgba(6,15,26,0.78))] backdrop-blur-xl [clip-path:polygon(0_26px,26px_0,calc(100%-26px)_0,100%_26px,100%_calc(100%-26px),calc(100%-26px)_100%,26px_100%,0_calc(100%-26px))]"
+              className="absolute inset-0 bg-[linear-gradient(160deg,rgba(14,34,52,0.55),rgba(6,15,26,0.78))] backdrop-blur-xl [clip-path:polygon(0_5.14%,5.91%_0,94.09%_0,100%_5.14%,100%_94.86%,94.09%_100%,5.91%_100%,0_94.86%)]"
             />
 
             {/* Orbital ring, rear half: passes behind the shoulders. */}
@@ -450,8 +459,16 @@ export function AboutMeHud({
                 upward out of the bottom rim instead of outward in every
                 direction, so the torso stays seated where it was and the
                 head gains the height. 1.04 -> 1.22 is +17%.
+
+                scale and the mask are already relative, so they track the
+                frame on their own. The pop-out above the bezel was not: it
+                was a fixed -24px, which would have become a visually smaller
+                lip as the frame grew. A vertical margin percentage resolves
+                against the containing block's WIDTH, so -5.45% is 24px at the
+                old 440 and 26.2px at the new 480 - the same lip, in
+                proportion, at any width.
               */}
-              <div className="relative -mt-6 h-full w-full origin-bottom scale-[1.22] [mask-image:linear-gradient(to_bottom,black_82%,transparent_100%)]">
+              <div className="relative -mt-[5.45%] h-full w-full origin-bottom scale-[1.22] [mask-image:linear-gradient(to_bottom,black_82%,transparent_100%)]">
                 {portraitFailed ? (
                   <PortraitFallback />
                 ) : (
@@ -528,10 +545,21 @@ export function AboutMeHud({
               </g>
             </svg>
 
-            {/* Floating micro-HUD badges. */}
+            {/*
+              Floating micro-HUD badges.
+
+              Edge offsets are percentages of the frame width rather than
+              fixed px, so each badge keeps the same overhang whatever the
+              frame measures: -2.73% is the old 12px at 440 and 13.1px at 480,
+              -1.82% is the old 8px at 440 and 8.7px at 480. Vertical anchors
+              were already percentages. This also makes small screens safer -
+              the overhang shrinks with the column instead of staying 12px
+              while the frame narrows, so nothing reaches the section's
+              overflow clip.
+            */}
             <div
               aria-hidden="true"
-              className="mhk-float-a absolute -left-3 top-[16%] z-40 rounded-xl border border-cyan-300/25 bg-slate-900/70 p-2.5 shadow-lg backdrop-blur-md"
+              className="mhk-float-a absolute left-[-2.73%] top-[16%] z-40 rounded-xl border border-cyan-300/25 bg-slate-900/70 p-2.5 shadow-lg backdrop-blur-md"
             >
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" className="text-cyan-300">
                 <circle cx="12" cy="12" r="2.2" fill="currentColor" />
@@ -545,7 +573,7 @@ export function AboutMeHud({
 
             <div
               aria-hidden="true"
-              className="mhk-float-b absolute -right-3 top-[47%] z-40 rounded-xl border border-cyan-300/25 bg-slate-900/70 px-3 py-2.5 shadow-lg backdrop-blur-md"
+              className="mhk-float-b absolute right-[-2.73%] top-[47%] z-40 rounded-xl border border-cyan-300/25 bg-slate-900/70 px-3 py-2.5 shadow-lg backdrop-blur-md"
             >
               <svg width="20" height="16" viewBox="0 0 24 20" fill="none" className="text-cyan-300/90">
                 <g stroke="currentColor" strokeWidth="1.3" strokeLinecap="round">
@@ -558,7 +586,7 @@ export function AboutMeHud({
 
             <div
               aria-hidden="true"
-              className="mhk-float-c absolute -right-2 bottom-[13%] z-40 grid h-10 w-10 place-items-center rounded-xl border border-cyan-300/25 bg-slate-900/70 shadow-lg backdrop-blur-md"
+              className="mhk-float-c absolute right-[-1.82%] bottom-[13%] z-40 grid h-10 w-10 place-items-center rounded-xl border border-cyan-300/25 bg-slate-900/70 shadow-lg backdrop-blur-md"
             >
               <span className="font-mono text-base font-semibold leading-none text-white">N</span>
             </div>

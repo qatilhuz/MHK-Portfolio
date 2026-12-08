@@ -400,17 +400,23 @@ export function AboutMeHud({
 
         At lg the split is ratio-based so it keeps degrading smoothly on
         smaller laptops. From 2xl, where there is room to spare, the left
-        track becomes a hard 540px: the frame takes exactly what it needs and
-        every remaining pixel goes to the text, which is why the content
-        column ends up marginally WIDER at full size than it was on the
-        12-column grid rather than paying for the bigger frame.
+        track is a hard px ceiling rather than a proportional share, so every
+        pixel the frame does not use goes to the text instead of being
+        swallowed by the column.
+
+        Both numbers move with the frame. Below ~1300px the track, not
+        max-width, is what sizes the frame, so trimming only the max-width
+        would have changed nothing at all on a 1024-1280 laptop - the same
+        way the earlier 440->480 bump did nothing. The ratio went 1.15 ->
+        1.26 (a 5% smaller left share) and the 2xl ceiling 540 -> 513 so the
+        5% reduction actually lands at every width.
       */}
-      <div className="relative mx-auto grid max-w-[1380px] grid-cols-1 items-center gap-12 lg:grid-cols-[1fr_1.15fr] lg:gap-14 2xl:grid-cols-[minmax(0,540px)_minmax(0,1fr)]">
+      <div className="relative mx-auto grid max-w-[1380px] grid-cols-1 items-center gap-12 lg:grid-cols-[1fr_1.26fr] lg:gap-14 2xl:grid-cols-[minmax(0,513px)_minmax(0,1fr)]">
         {/* ============ LEFT: SCI-FI HUD PORTRAIT FRAME ============ */}
         <div className="min-w-0">
           <div
             data-about-frame
-            className="relative mx-auto flex aspect-[4/4.6] w-full max-w-[515px] items-end justify-center xl:max-w-[540px]"
+            className="relative mx-auto flex aspect-[4/4.6] w-full max-w-[490px] items-end justify-center xl:max-w-[513px]"
           >
             {/*
               Chamfered glass backing. The clip-path notches all four corners;
@@ -475,7 +481,11 @@ export function AboutMeHud({
                 untouched by it. `origin-bottom` makes the extra size grow
                 upward out of the bottom rim instead of outward in every
                 direction, so the torso stays seated where it was and the
-                head gains the height. 1.04 -> 1.22 is +17%.
+                head gains the height. The scale was dialled back from 1.22
+                to 1.14 (-6.6%) to sit the portrait a little lower and
+                smaller inside the frame; combined with the frame's own -5%
+                that is about -11% of rendered portrait, with the bottom
+                still anchored on the rim by origin-bottom.
 
                 scale and the mask are already relative, so they track the
                 frame on their own. The pop-out above the bezel was not: it
@@ -485,7 +495,7 @@ export function AboutMeHud({
                 old 440 and 26.2px at the new 480 - the same lip, in
                 proportion, at any width.
               */}
-              <div className="relative -mt-[5.45%] h-full w-full origin-bottom scale-[1.22] [mask-image:linear-gradient(to_bottom,black_82%,transparent_100%)]">
+              <div className="relative -mt-[5.45%] h-full w-full origin-bottom scale-[1.14] [mask-image:linear-gradient(to_bottom,black_82%,transparent_100%)]">
                 {portraitFailed ? (
                   <PortraitFallback />
                 ) : (

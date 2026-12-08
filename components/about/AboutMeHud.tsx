@@ -48,31 +48,167 @@ const FEATURED_SKILL_IDS = [
   "flutter",
 ] as const;
 
-type IconKey = "frontend" | "backend" | "database" | "mobile" | "testing" | "tools";
+/**
+ * Brand marks.
+ *
+ * Every logo is an inline vector, so a pill can never render with a missing
+ * icon: there is no network request to fail and nothing to 404. Text-based
+ * marks (TS, JS, C#, .NET, GSAP) use <text> rather than hand-traced letter
+ * paths because vector text stays crisp at any size and keeps the markup
+ * readable. The brand colours are the official ones - that is what makes
+ * each chip recognisable at a glance against the dark glass.
+ */
+const LOGO_CLASS = "h-4 w-4 shrink-0";
 
-/** Category -> glyph, so a new skill picks up a sensible icon automatically. */
-const CATEGORY_ICON: Record<string, IconKey> = {
-  "Frontend Development": "frontend",
-  "Backend Development": "backend",
-  "Mobile Development": "mobile",
-  "Software Testing": "testing",
-  "Tools & Platforms": "tools",
+function LogoNext() {
+  return (
+    <svg viewBox="0 0 24 24" className={LOGO_CLASS} aria-hidden="true">
+      <circle cx="12" cy="12" r="11" fill="#ffffff" />
+      <path d="M8.1 16.9V7.4l8.1 10" stroke="#0a0a0a" strokeWidth="1.7" fill="none" />
+      <path d="M15.6 7.4v7.1" stroke="#0a0a0a" strokeWidth="1.7" fill="none" />
+    </svg>
+  );
+}
+
+function LogoReact() {
+  return (
+    <svg viewBox="0 0 24 24" className={LOGO_CLASS} aria-hidden="true">
+      <circle cx="12" cy="12" r="2.1" fill="#61DAFB" />
+      <g fill="none" stroke="#61DAFB" strokeWidth="1.1">
+        <ellipse cx="12" cy="12" rx="10.2" ry="3.9" />
+        <ellipse cx="12" cy="12" rx="10.2" ry="3.9" transform="rotate(60 12 12)" />
+        <ellipse cx="12" cy="12" rx="10.2" ry="3.9" transform="rotate(120 12 12)" />
+      </g>
+    </svg>
+  );
+}
+
+function BrandSquare({ fill, label, color, x = 12, size = 11.5 }: {
+  fill: string;
+  label: string;
+  color: string;
+  x?: number;
+  size?: number;
+}) {
+  return (
+    <svg viewBox="0 0 24 24" className={LOGO_CLASS} aria-hidden="true">
+      <rect x="1" y="1" width="22" height="22" rx="3" fill={fill} />
+      <text
+        x={x}
+        y="17.2"
+        textAnchor="middle"
+        fontFamily="ui-sans-serif, system-ui, sans-serif"
+        fontSize={size}
+        fontWeight="700"
+        fill={color}
+      >
+        {label}
+      </text>
+    </svg>
+  );
+}
+
+function LogoTypeScript() {
+  return <BrandSquare fill="#3178C6" label="TS" color="#ffffff" />;
+}
+
+function LogoJavaScript() {
+  return <BrandSquare fill="#F7DF1E" label="JS" color="#1a1a1a" />;
+}
+
+function LogoGsap() {
+  return <BrandSquare fill="#88CE02" label="G" color="#0d1117" size={12.5} />;
+}
+
+function LogoCSharp() {
+  return <BrandSquare fill="#68217A" label="C#" color="#ffffff" x={11.5} />;
+}
+
+function LogoDotNet() {
+  return (
+    <svg viewBox="0 0 24 24" className={LOGO_CLASS} aria-hidden="true">
+      <rect x="1" y="1" width="22" height="22" rx="3" fill="#512BD4" />
+      <circle cx="5.1" cy="16.3" r="1.4" fill="#ffffff" />
+      <text
+        x="14.4"
+        y="17.2"
+        textAnchor="middle"
+        fontFamily="ui-sans-serif, system-ui, sans-serif"
+        fontSize="10"
+        fontWeight="700"
+        fill="#ffffff"
+      >
+        NET
+      </text>
+    </svg>
+  );
+}
+
+function LogoRestApi() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      className={LOGO_CLASS}
+      fill="none"
+      stroke="#22d3ee"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M8.4 4.5C6 4.5 6 8 6 9.4c0 1.4-1 2.6-2.4 2.6 1.4 0 2.4 1.2 2.4 2.6 0 1.4 0 4.9 2.4 4.9" />
+      <path d="M15.6 4.5C18 4.5 18 8 18 9.4c0 1.4 1 2.6 2.4 2.6-1.4 0-2.4 1.2-2.4 2.6 0 1.4 0 4.9-2.4 4.9" />
+      <path d="M12 11.9h.01" />
+    </svg>
+  );
+}
+
+function LogoSqlServer() {
+  return (
+    <svg viewBox="0 0 24 24" className={LOGO_CLASS} aria-hidden="true">
+      <g fill="none" stroke="#CC2927" strokeWidth="1.6">
+        <ellipse cx="12" cy="5.6" rx="7.6" ry="2.9" />
+        <path d="M4.4 5.6v12.8c0 1.6 3.4 2.9 7.6 2.9s7.6-1.3 7.6-2.9V5.6" />
+        <path d="M4.4 12c0 1.6 3.4 2.9 7.6 2.9s7.6-1.3 7.6-2.9" />
+      </g>
+    </svg>
+  );
+}
+
+function LogoFlutter() {
+  return (
+    <svg viewBox="0 0 24 24" className={LOGO_CLASS} aria-hidden="true">
+      <path d="M14.3 1.3L3.3 12.3l3.4 3.4L21.1 1.3z" fill="#47C5FB" />
+      <path d="M14.1 12.5L8.3 18.3l3.4 3.4 3.4-3.4 5.8-5.8z" fill="#47C5FB" />
+      <path d="M11.7 21.7l2.6 2.6h6.6l-5.8-5.8z" fill="#00569E" />
+      <path d="M8.3 18.3l5.8-5.8h6.6l-5.8 5.8z" fill="#00B5F8" />
+    </svg>
+  );
+}
+
+/** Skill id -> brand mark. Every featured id above has an entry. */
+const BRAND_LOGOS: Record<string, () => React.JSX.Element> = {
+  nextjs: LogoNext,
+  react: LogoReact,
+  typescript: LogoTypeScript,
+  javascript: LogoJavaScript,
+  gsap: LogoGsap,
+  csharp: LogoCSharp,
+  dotnet: LogoDotNet,
+  rest: LogoRestApi,
+  sqlserver: LogoSqlServer,
+  flutter: LogoFlutter,
 };
-
-/** Ids that are really datastores, which the category alone cannot tell us. */
-const DATABASE_IDS = new Set(["mysql", "sqlserver"]);
 
 const stack = FEATURED_SKILL_IDS.map((id) => {
   const skill = skills.find((item) => item.id === id);
-  if (!skill) return null;
-  return {
-    id: skill.id,
-    name: skill.name,
-    icon: DATABASE_IDS.has(skill.id)
-      ? ("database" as IconKey)
-      : (CATEGORY_ICON[skill.category] ?? "tools"),
-  };
-}).filter((item): item is { id: string; name: string; icon: IconKey } => item !== null);
+  const Logo = BRAND_LOGOS[id];
+  if (!skill || !Logo) return null;
+  return { id: skill.id, name: skill.name, Logo };
+}).filter(
+  (item): item is { id: string; name: string; Logo: () => React.JSX.Element } =>
+    item !== null,
+);
 
 /**
  * Metric cards.
@@ -100,68 +236,6 @@ const stats = [
     label: "Base Location",
   },
 ] as const;
-
-function StackIcon({ kind }: { kind: IconKey }) {
-  const common = {
-    width: 14,
-    height: 14,
-    viewBox: "0 0 24 24",
-    fill: "none",
-    stroke: "currentColor",
-    strokeWidth: 1.6,
-    strokeLinecap: "round" as const,
-    strokeLinejoin: "round" as const,
-    "aria-hidden": true,
-    className: "shrink-0 text-cyan-300/70",
-  };
-
-  switch (kind) {
-    case "frontend":
-      return (
-        <svg {...common}>
-          <rect x="3" y="4" width="18" height="16" rx="2" />
-          <path d="M3 9h18" />
-        </svg>
-      );
-    case "backend":
-      return (
-        <svg {...common}>
-          <rect x="3" y="4" width="18" height="7" rx="1.6" />
-          <rect x="3" y="13" width="18" height="7" rx="1.6" />
-          <path d="M7 7.5h.01M7 16.5h.01" />
-        </svg>
-      );
-    case "database":
-      return (
-        <svg {...common}>
-          <ellipse cx="12" cy="6" rx="8" ry="3" />
-          <path d="M4 6v12c0 1.66 3.58 3 8 3s8-1.34 8-3V6" />
-          <path d="M4 12c0 1.66 3.58 3 8 3s8-1.34 8-3" />
-        </svg>
-      );
-    case "mobile":
-      return (
-        <svg {...common}>
-          <rect x="7" y="2.5" width="10" height="19" rx="2.2" />
-          <path d="M11 18.5h2" />
-        </svg>
-      );
-    case "testing":
-      return (
-        <svg {...common}>
-          <path d="M12 3l7 3v6c0 4.2-2.9 7.6-7 9-4.1-1.4-7-4.8-7-9V6z" />
-          <path d="M9.3 12l1.9 1.9 3.6-3.7" />
-        </svg>
-      );
-    default:
-      return (
-        <svg {...common}>
-          <path d="M8 6L3 12l5 6" />
-          <path d="M16 6l5 6-5 6" />
-        </svg>
-      );
-  }
-}
 
 /**
  * Vector stand-in used when the portrait PNG is missing or fails to decode.
@@ -369,7 +443,15 @@ export function AboutMeHud({
 
             {/* Portrait sits between the two halves of the ring. */}
             <div className="relative z-10 flex h-full w-full items-end justify-center overflow-visible">
-              <div className="relative -mt-6 h-full w-full scale-[1.04] [mask-image:linear-gradient(to_bottom,black_82%,transparent_100%)]">
+              {/*
+                Only the portrait scales — the enclosure, strokes, ring,
+                reticles and badges are all siblings of this node and are
+                untouched by it. `origin-bottom` makes the extra size grow
+                upward out of the bottom rim instead of outward in every
+                direction, so the torso stays seated where it was and the
+                head gains the height. 1.04 -> 1.22 is +17%.
+              */}
+              <div className="relative -mt-6 h-full w-full origin-bottom scale-[1.22] [mask-image:linear-gradient(to_bottom,black_82%,transparent_100%)]">
                 {portraitFailed ? (
                   <PortraitFallback />
                 ) : (
@@ -484,7 +566,13 @@ export function AboutMeHud({
         </div>
 
         {/* ============ RIGHT: CONTENT ARCHITECTURE ============ */}
-        <div className="lg:col-span-7">
+        {/*
+          `min-w-0` matters here: a grid item defaults to min-width:auto, so
+          the max-content width of the marquee track would force this column
+          wider than its 7/12 share and push the page into horizontal
+          overflow. This lets the column stay at its track size and clip.
+        */}
+        <div className="min-w-0 lg:col-span-7">
           <div data-about-reveal>
             <span className="inline-flex items-center gap-2.5 rounded-full border border-cyan-400/25 bg-cyan-950/50 px-4 py-1.5 font-mono text-xs uppercase tracking-[0.22em] text-cyan-300">
               <span className="h-2 w-2 rounded-full bg-cyan-400 shadow-[0_0_8px_#22d3ee]" />
@@ -530,17 +618,57 @@ export function AboutMeHud({
             behave.
           </p>
 
-          {/* Tech stack pills */}
-          <div data-about-reveal className="mt-7 flex flex-wrap gap-2.5">
-            {stack.map((item) => (
-              <span
-                key={item.id}
-                className="inline-flex items-center gap-2 rounded-lg border border-white/10 bg-slate-900/75 px-3.5 py-1.5 text-xs font-medium text-slate-200 transition-colors hover:border-cyan-400/40 sm:text-[13px]"
+          {/*
+            Tech stack marquee.
+
+            The track holds the same set twice and the keyframe travels
+            exactly -50%, so the second set lands precisely where the first
+            began and the loop has no seam. The spacing is a right margin on
+            each chip rather than a `gap` on the track: a gap would add one
+            extra gap between the two sets but not after the last chip, so
+            -50% would land half a gap out and the loop would visibly stutter
+            once per cycle. A margin belongs to the chip, so both sets measure
+            identically.
+
+            `data-about-reveal` is on the masked viewport, never on the
+            animating track, so the GSAP entrance and the CSS marquee are
+            writing transforms to two different elements.
+          */}
+          <div
+            data-about-reveal
+            className="relative mt-7 w-full overflow-hidden py-1 [mask-image:linear-gradient(to_right,transparent,black_7%,black_93%,transparent)]"
+          >
+            <div className="animate-tech-marquee">
+              <div data-marquee-group className="flex shrink-0">
+                {stack.map((item) => (
+                  <span
+                    key={item.id}
+                    className="mr-3 inline-flex shrink-0 items-center gap-2.5 rounded-lg border border-white/10 bg-slate-900/80 px-3.5 py-2 text-xs font-medium text-slate-200 backdrop-blur-md transition-colors hover:border-cyan-400/45 hover:text-white sm:text-[13px]"
+                  >
+                    <item.Logo />
+                    <span>{item.name}</span>
+                  </span>
+                ))}
+              </div>
+              {/* Duplicate set: hidden from assistive tech so the list is
+                  announced once, and hidden outright under reduced motion. */}
+              <div
+                data-marquee-group
+                data-marquee-clone
+                aria-hidden="true"
+                className="flex shrink-0"
               >
-                <StackIcon kind={item.icon} />
-                {item.name}
-              </span>
-            ))}
+                {stack.map((item) => (
+                  <span
+                    key={`${item.id}-clone`}
+                    className="mr-3 inline-flex shrink-0 items-center gap-2.5 rounded-lg border border-white/10 bg-slate-900/80 px-3.5 py-2 text-xs font-medium text-slate-200 backdrop-blur-md transition-colors hover:border-cyan-400/45 hover:text-white sm:text-[13px]"
+                  >
+                    <item.Logo />
+                    <span>{item.name}</span>
+                  </span>
+                ))}
+              </div>
+            </div>
           </div>
 
           {/* Metric stat cards */}

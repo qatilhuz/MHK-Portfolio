@@ -1288,3 +1288,48 @@ body.arcade-transition-lock .arcade-enter-hotspot,
     min-height: 420px;
   }
 }
+
+/* Infinite tech-stack marquee (About Me, Section 05).
+   The track carries two identical copies of the chip set, so travelling
+   exactly -50% returns to the starting frame with no seam. Transform-only
+   and composited, so it costs no layout or paint per frame. */
+@keyframes tech-marquee {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.animate-tech-marquee {
+  display: flex;
+  width: max-content;
+  animation: tech-marquee 26s linear infinite;
+  will-change: transform;
+}
+
+.animate-tech-marquee:hover {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-tech-marquee {
+    animation: none;
+    width: 100%;
+  }
+
+  .animate-tech-marquee > [data-marquee-clone] {
+    display: none;
+  }
+
+  .animate-tech-marquee > [data-marquee-group] {
+    flex-wrap: wrap;
+    flex-shrink: 1;
+    gap: 0.75rem;
+  }
+
+  .animate-tech-marquee > [data-marquee-group] > * {
+    margin-right: 0;
+  }
+}

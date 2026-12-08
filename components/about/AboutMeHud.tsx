@@ -388,12 +388,29 @@ export function AboutMeHud({
         className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_28%_50%,rgba(34,211,238,0.14),transparent_55%)]"
       />
 
-      <div className="relative mx-auto grid max-w-[1380px] grid-cols-1 items-center gap-12 lg:grid-cols-12 lg:gap-14">
+      {/*
+        Two explicit tracks instead of a 12-column span.
+
+        `lg:col-span-5` of a 12-column grid is a fixed ~40.8% share of the
+        usable width, so below about 1360px the COLUMN was the binding
+        constraint and the frame's max-width never applied: on a 1280px
+        viewport the track is 447px, which is why raising max-w from 440 to
+        480 moved the rendered frame by 7px and looked like nothing had
+        happened.
+
+        At lg the split is ratio-based so it keeps degrading smoothly on
+        smaller laptops. From 2xl, where there is room to spare, the left
+        track becomes a hard 540px: the frame takes exactly what it needs and
+        every remaining pixel goes to the text, which is why the content
+        column ends up marginally WIDER at full size than it was on the
+        12-column grid rather than paying for the bigger frame.
+      */}
+      <div className="relative mx-auto grid max-w-[1380px] grid-cols-1 items-center gap-12 lg:grid-cols-[1fr_1.15fr] lg:gap-14 2xl:grid-cols-[minmax(0,540px)_minmax(0,1fr)]">
         {/* ============ LEFT: SCI-FI HUD PORTRAIT FRAME ============ */}
-        <div className="lg:col-span-5">
+        <div className="min-w-0">
           <div
             data-about-frame
-            className="relative mx-auto flex aspect-[4/4.6] w-full max-w-[480px] items-end justify-center"
+            className="relative mx-auto flex aspect-[4/4.6] w-full max-w-[515px] items-end justify-center xl:max-w-[540px]"
           >
             {/*
               Chamfered glass backing. The clip-path notches all four corners;
@@ -600,7 +617,7 @@ export function AboutMeHud({
           wider than its 7/12 share and push the page into horizontal
           overflow. This lets the column stay at its track size and clip.
         */}
-        <div className="min-w-0 lg:col-span-7">
+        <div className="min-w-0">
           <div data-about-reveal>
             <span className="inline-flex items-center gap-2.5 rounded-full border border-cyan-400/25 bg-cyan-950/50 px-4 py-1.5 font-mono text-xs uppercase tracking-[0.22em] text-cyan-300">
               <span className="h-2 w-2 rounded-full bg-cyan-400 shadow-[0_0_8px_#22d3ee]" />

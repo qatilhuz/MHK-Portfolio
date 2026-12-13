@@ -1,81 +1,318 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Cpu, Radio } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
-import {
-  coreStrengths,
-  getActiveSkillCategories,
-  getSkillsByCategory,
-} from "@/data/skills";
 import { cn } from "@/lib/utils";
 import { motionEngine, prefersReducedMotion } from "@/lib/motion/engine";
-import type { SkillCategory } from "@/types";
+import {
+  AtomGlyph,
+  BackendDiagram,
+  BranchGlyph,
+  ContainerGlyph,
+  CylinderGlyph,
+  FrontendDiagram,
+  OrbitalCore,
+  QualityDiagram,
+  ShieldCheckGlyph,
+} from "./skills-visuals";
 
 /**
- * Refresh priority for Section 06.
+ * Refresh priority for the Skills diorama.
  *
- * CapabilitiesSection (03) runs at 2 and the Selected Work reel (04) at 1,
- * because both insert or consume pinned height that everything below them is
- * measured against. This section adds no pin and no spacer, so it refreshes
- * last at 0 and can never move an upstream calculation.
+ * CapabilitiesSection runs at 2 and the Selected Work reel at 1, because both
+ * insert or consume pinned height that everything below them is measured
+ * against. This section adds no pin and no spacer, so it refreshes last at 0
+ * and can never move an upstream calculation.
  */
 const REFRESH_PRIORITY = 0;
 
+/* ------------------------------------------------------------------ *
+ * Content
+ * ------------------------------------------------------------------ */
+
+type DomainId = "frontend" | "backend" | "qa";
+type FilterId = "all" | DomainId;
+
+type BadgeTint = { edge: string; ink: string };
+
+const TINT: Record<"cyan" | "indigo" | "emerald", BadgeTint> = {
+  cyan: { edge: "bg-cyan-400/45", ink: "text-cyan-200" },
+  indigo: { edge: "bg-indigo-400/45", ink: "text-indigo-200" },
+  emerald: { edge: "bg-emerald-400/45", ink: "text-emerald-200" },
+};
+
+/** Short monospace wordmark used where a tech has no clean line icon. */
+function TextGlyph({ children, tight = false }: { children: ReactNode; tight?: boolean }) {
+  return (
+    <span className={cn("font-mono font-bold leading-none tracking-tight", tight ? "text-[8px]" : "text-[11px]")}>
+      {children}
+    </span>
+  );
+}
+
+type HexBadge = { label: string; tint: BadgeTint; glyph: ReactNode };
+
+type DomainCard = {
+  id: DomainId;
+  title: string;
+  badges: HexBadge[];
+  pills: string[];
+  microTag: string;
+  diagram: ReactNode;
+};
+
+const CARDS: DomainCard[] = [
+  {
+    id: "frontend",
+    title: "FRONTEND & 3D MOTION",
+    badges: [
+      { label: "Next.js", tint: TINT.cyan, glyph: <TextGlyph>N</TextGlyph> },
+      { label: "React", tint: TINT.indigo, glyph: <AtomGlyph /> },
+      { label: "TypeScript", tint: TINT.emerald, glyph: <TextGlyph>TS</TextGlyph> },
+    ],
+    pills: ["Next.js", "React", "TypeScript", "Tailwind CSS", "GSAP", "Three.js / R3F"],
+    microTag: "CLIENT ARCHITECTURE",
+    diagram: <FrontendDiagram />,
+  },
+  {
+    id: "backend",
+    title: "BACKEND, MOBILE & AI",
+    badges: [
+      { label: "Node.js", tint: TINT.emerald, glyph: <TextGlyph>JS</TextGlyph> },
+      { label: "Database", tint: TINT.cyan, glyph: <CylinderGlyph /> },
+      { label: "AI / API", tint: TINT.indigo, glyph: <TextGlyph tight>API</TextGlyph> },
+    ],
+    pills: ["Node.js", "MongoDB", "MySQL", "Flutter", "REST APIs", "LLM / Gemini API"],
+    microTag: "SYSTEMS & AI INTEGRATION",
+    diagram: <BackendDiagram />,
+  },
+  {
+    id: "qa",
+    title: "QUALITY & WORKFLOW",
+    badges: [
+      { label: "Git", tint: TINT.indigo, glyph: <BranchGlyph /> },
+      { label: "QA Verified", tint: TINT.emerald, glyph: <ShieldCheckGlyph /> },
+      { label: "Docker", tint: TINT.cyan, glyph: <ContainerGlyph /> },
+    ],
+    pills: ["Software Testing & QA", "User Flow Verification", "Git / GitHub", "Docker", "Netlify"],
+    microTag: "QUALITY & RELIABILITY",
+    diagram: <QualityDiagram />,
+  },
+];
+
+const FOCUS_PILLS = ["3D & Motion Interfaces", "Full-Stack & Mobile", "Tested & Reliable Flows"];
+
+const FILTERS: { id: FilterId; label: string }[] = [
+  { id: "all", label: "[ All ]" },
+  { id: "frontend", label: "[ Frontend & 3D ]" },
+  { id: "backend", label: "[ Backend & AI ]" },
+  { id: "qa", label: "[ QA & Tools ]" },
+];
+
+/* ------------------------------------------------------------------ *
+ * Cursor sheen
+ * ------------------------------------------------------------------ */
+
 /**
- * Shared card surface.
+ * Publishes the pointer position onto the hovered card as `--mx` / `--my`.
  *
- * The same frosted slate-cyan glass the About Me HUD and the Capabilities
- * deck use, so the three sections read as one material rather than three
- * separate treatments. `transition-all` is deliberately avoided: it would
- * animate backdrop-filter on every hover, which forces the compositor to
- * re-read everything beneath the card each frame.
+ * No React state is involved — a state update per mousemove would re-render
+ * the whole diorama dozens of times a second. Moves are coalesced into one
+ * `requestAnimationFrame`, and the card's rect is measured inside that frame
+ * so the single layout read happens at most once per frame and is never
+ * stale after a scroll.
  */
-const GLASS =
-  "rounded-2xl border border-cyan-300/20 bg-[linear-gradient(145deg,rgba(14,30,46,0.65),rgba(6,14,24,0.82))] backdrop-blur-xl transition-[border-color,background-color,box-shadow] duration-300";
+function useCursorSheen() {
+  const frame = useRef<number | null>(null);
+  const pending = useRef<{ el: HTMLElement; clientX: number; clientY: number } | null>(null);
+
+  useEffect(() => {
+    const handle = frame;
+    return () => {
+      if (handle.current !== null) cancelAnimationFrame(handle.current);
+    };
+  }, []);
+
+  return useCallback((event: MouseEvent<HTMLElement>) => {
+    pending.current = { el: event.currentTarget, clientX: event.clientX, clientY: event.clientY };
+    if (frame.current !== null) return;
+
+    frame.current = requestAnimationFrame(() => {
+      frame.current = null;
+      const next = pending.current;
+      if (!next) return;
+      const rect = next.el.getBoundingClientRect();
+      next.el.style.setProperty("--mx", `${next.clientX - rect.left}px`);
+      next.el.style.setProperty("--my", `${next.clientY - rect.top}px`);
+    });
+  }, []);
+}
+
+/* ------------------------------------------------------------------ *
+ * Pieces
+ * ------------------------------------------------------------------ */
+
+/**
+ * Hexagonal tech badge.
+ *
+ * `clip-path` cuts through the border box, so a plain `border` would be
+ * sliced off at the angled edges. The outline is instead built from two
+ * stacked clipped layers: a tinted plate and a dark inset 1.5px smaller.
+ */
+function HexBadge({ badge }: { badge: HexBadge }) {
+  return (
+    <span className={cn("mhk-hex relative grid h-[50px] w-[44px] shrink-0 place-items-center", badge.tint.edge)}>
+      <span className="mhk-hex absolute inset-[1.5px] bg-[#070E1A]" aria-hidden="true" />
+      <span aria-hidden="true" className={cn("relative z-10 grid place-items-center", badge.tint.ink)}>
+        {badge.glyph}
+      </span>
+      <span className="sr-only">{badge.label}</span>
+    </span>
+  );
+}
+
+function DomainCardView({ card, filter, onPointerMove }: {
+  card: DomainCard;
+  filter: FilterId;
+  onPointerMove: (event: MouseEvent<HTMLElement>) => void;
+}) {
+  const dimmed = filter !== "all" && filter !== card.id;
+  const lifted = filter === card.id;
+
+  return (
+    <article
+      data-skills-rise-card
+      data-domain={card.id}
+      data-state={dimmed ? "dimmed" : lifted ? "lifted" : "idle"}
+      onMouseMove={onPointerMove}
+      className={cn(
+        "group relative rounded-2xl border px-5 pb-5 pt-9 backdrop-blur-xl sm:px-6",
+        "bg-[linear-gradient(145deg,rgba(13,28,46,0.72),rgba(6,13,24,0.88))]",
+        // Properties are enumerated rather than using `transition-all`, which
+        // would re-run the backdrop blur on every frame of every hover.
+        "transition-[opacity,transform,border-color,box-shadow] duration-300 ease-out",
+        "hover:-translate-y-1",
+        dimmed && "scale-[0.98] border-cyan-300/15 opacity-[0.35]",
+        lifted &&
+          "scale-[1.02] border-cyan-400/55 opacity-100 shadow-[inset_0_1px_0_0_rgba(165,243,252,0.28),0_0_32px_rgba(34,211,238,0.2),0_20px_50px_-12px_rgba(0,0,0,0.75)]",
+        !dimmed && !lifted &&
+          "border-cyan-300/20 opacity-100 shadow-[inset_0_1px_0_0_rgba(165,243,252,0.2),0_20px_50px_-12px_rgba(0,0,0,0.75)] hover:border-cyan-400/45",
+      )}
+    >
+      {/* cursor-tracked sheen */}
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 rounded-2xl opacity-0 transition-opacity duration-300 group-hover:opacity-100"
+        style={{
+          background:
+            "radial-gradient(240px circle at var(--mx, 50%) var(--my, 0px), rgba(34,211,238,0.13), transparent 72%)",
+        }}
+      />
+
+      {/* overlapping hexagonal tech badges */}
+      <div className="absolute -top-6 left-6 flex items-center gap-3">
+        {card.badges.map((badge) => (
+          <HexBadge key={`${card.id}-${badge.label}`} badge={badge} />
+        ))}
+      </div>
+
+      <div className="relative flex items-start gap-3 sm:gap-4">
+        <div className="min-w-0 flex-1">
+          <h3 className="text-base font-bold tracking-wide text-white sm:text-lg">{card.title}</h3>
+
+          <ul className="mt-3 flex flex-wrap gap-1.5">
+            {card.pills.map((pill) => (
+              <li
+                key={pill}
+                className="rounded-md border border-white/10 bg-slate-900/85 px-2.5 py-1 text-[11px] text-slate-200 sm:text-xs"
+              >
+                {pill}
+              </li>
+            ))}
+          </ul>
+
+          <p className="mt-4 inline-block rounded border border-cyan-400/15 bg-slate-950/70 px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.16em] text-cyan-300/75">
+            {card.microTag}
+          </p>
+        </div>
+
+        <div className="w-[34%] min-w-[74px] max-w-[124px] shrink-0 pt-1">{card.diagram}</div>
+      </div>
+    </article>
+  );
+}
+
+/* ------------------------------------------------------------------ *
+ * Section
+ * ------------------------------------------------------------------ */
 
 export function SkillsPreview() {
-  const categories = getActiveSkillCategories();
-  const [active, setActive] = useState<SkillCategory>(categories[0]);
-  const items = useMemo(() => getSkillsByCategory(active), [active]);
+  const [filter, setFilter] = useState<FilterId>("all");
   const sectionRef = useRef<HTMLElement>(null);
+  const handlePointerMove = useCursorSheen();
 
   useEffect(() => {
     const section = sectionRef.current;
     if (!section) return;
 
-    // Checked before anything is hidden, so a reduced-motion visitor keeps
-    // the fully painted section.
+    // Checked before anything is hidden, so a reduced-motion visitor keeps the
+    // fully painted section rather than a blank one.
     if (prefersReducedMotion()) return;
 
     const gsap = motionEngine();
 
     const ctx = gsap.context(() => {
-      const blocks = gsap.utils.toArray<HTMLElement>("[data-skills-reveal]");
-      if (!blocks.length) return;
+      const editorial = gsap.utils.toArray<HTMLElement>("[data-skills-rise]");
+      const cards = gsap.utils.toArray<HTMLElement>("[data-skills-rise-card]");
+      if (!editorial.length && !cards.length) return;
 
-      gsap.fromTo(
-        blocks,
-        { y: 24, opacity: 0 },
-        {
-          y: 0,
-          opacity: 1,
-          duration: 0.7,
-          stagger: 0.08,
-          ease: "power3.out",
-          force3D: true,
-          // Transforms are dropped once the reveal finishes so nothing in
-          // this section is still carrying a matrix while the page scrolls.
-          clearProps: "transform",
-          scrollTrigger: {
-            trigger: section,
-            start: "top 80%",
-            once: true,
-            invalidateOnRefresh: true,
-            refreshPriority: REFRESH_PRIORITY,
-          },
+      const tl = gsap.timeline({
+        scrollTrigger: {
+          trigger: section,
+          start: "top 80%",
+          once: true,
+          invalidateOnRefresh: true,
+          refreshPriority: REFRESH_PRIORITY,
         },
-      );
+      });
+
+      if (editorial.length) {
+        tl.fromTo(
+          editorial,
+          { y: 26, opacity: 0 },
+          {
+            y: 0,
+            opacity: 1,
+            duration: 0.75,
+            stagger: 0.08,
+            ease: "power3.out",
+            force3D: true,
+            // Both properties are cleared so the filter classes below can own
+            // opacity and transform once the reveal is done. A leftover inline
+            // `opacity: 1` would outrank the dimmed state's class.
+            clearProps: "transform,opacity",
+          },
+          0,
+        );
+      }
+
+      if (cards.length) {
+        tl.fromTo(
+          cards,
+          { y: 32, opacity: 0, scale: 0.96 },
+          {
+            y: 0,
+            opacity: 1,
+            scale: 1,
+            duration: 0.8,
+            stagger: 0.12,
+            ease: "power3.out",
+            force3D: true,
+            clearProps: "transform,opacity",
+          },
+          0.12,
+        );
+      }
     }, section);
 
     return () => {
@@ -88,168 +325,140 @@ export function SkillsPreview() {
     <section
       ref={sectionRef}
       id="skills"
-      className="relative min-h-[92svh] w-full overflow-hidden border-b border-white/10 bg-transparent px-6 py-24 sm:px-12 lg:px-16 lg:py-32"
+      aria-labelledby="skills-heading"
+      className="relative w-full overflow-hidden border-b border-white/10 bg-[#060B14] px-6 py-24 sm:px-12 lg:px-16 lg:py-32"
     >
-      {/* Architectural grid, matched to About Me so the two read continuously. */}
+      {/*
+        Section-local styles. Kept inline so this section stays self-contained
+        and the shared stylesheet is untouched.
+      */}
+      <style>{`
+        .mhk-hex { clip-path: polygon(50% 0%, 95% 25%, 95% 75%, 50% 100%, 5% 75%, 5% 25%); }
+        @keyframes mhkOrbitSpin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+        .mhk-orbit-spin { animation: mhkOrbitSpin 38s linear infinite; }
+        @media (prefers-reduced-motion: reduce) {
+          .mhk-orbit-spin { animation: none; }
+        }
+      `}</style>
+
+      {/* architectural grid */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-[linear-gradient(to_right,rgba(34,211,238,0.04)_1px,transparent_1px),linear-gradient(to_bottom,rgba(34,211,238,0.04)_1px,transparent_1px)] bg-[size:64px_64px]"
+        className="pointer-events-none absolute inset-0 bg-[linear-gradient(to_right,rgba(34,211,238,0.035)_1px,transparent_1px),linear-gradient(to_bottom,rgba(34,211,238,0.035)_1px,transparent_1px)] bg-[size:64px_64px]"
       />
-      {/* Ambient wash, mirrored to the right so it sits opposite the About Me glow. */}
+      {/* volumetric glow behind the diorama */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_72%_50%,rgba(34,211,238,0.12),transparent_55%)]"
+        className="pointer-events-none absolute inset-0"
+        style={{
+          background: "radial-gradient(circle at 68% 50%, rgba(34,211,238,0.14), transparent 58%)",
+        }}
       />
 
-      <div className="relative mx-auto w-full max-w-[1380px]">
-        {/* ============ HEADER ============ */}
-        <div data-skills-reveal>
-          <span className="inline-flex items-center gap-2.5 rounded-full border border-cyan-400/25 bg-cyan-950/50 px-4 py-1.5 font-mono text-xs uppercase tracking-[0.22em] text-cyan-300">
-            <span className="h-2 w-2 rounded-full bg-cyan-400 shadow-[0_0_8px_#22d3ee]" />
-            My Toolkit
-          </span>
+      <div className="relative mx-auto grid w-full max-w-[1380px] grid-cols-1 gap-14 lg:grid-cols-12 lg:gap-x-12">
+        {/* -------------------------------------------------- *
+         * Left column — editorial intro
+         * -------------------------------------------------- */}
+        <div className="flex min-w-0 flex-col justify-center lg:col-span-5">
+          <p
+            data-skills-rise
+            className="inline-flex w-fit items-center gap-2 rounded-full border border-cyan-400/25 bg-cyan-950/50 px-3.5 py-1.5 font-mono text-xs uppercase tracking-[0.22em] text-cyan-300"
+          >
+            <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-cyan-400 shadow-[0_0_8px_#22d3ee]" />
+            03 / SKILLS &amp; TECH STACK
+          </p>
+
+          {/*
+            Sizes live on the spans, never on the <h2>. globals.css sets a
+            font-size on bare h2 outside any @layer, and an unlayered rule
+            beats @layer utilities — a `text-*` class on the element itself
+            would be silently dropped.
+          */}
+          <h2
+            id="skills-heading"
+            data-skills-rise
+            className="mt-5 font-bold uppercase leading-[0.98] tracking-[-0.01em] text-balance"
+          >
+            <span className="block text-[1.8rem] text-white sm:text-[2.3rem] lg:text-[1.95rem] xl:text-[2.55rem] 2xl:text-[3rem]">
+              THE STACK BEHIND
+            </span>
+            <span className="block text-[1.8rem] text-cyan-400 drop-shadow-[0_0_24px_rgba(34,211,238,0.28)] sm:text-[2.3rem] lg:text-[1.95rem] xl:text-[2.55rem] 2xl:text-[3rem]">
+              INTERACTIVE WORK.
+            </span>
+          </h2>
+
+          <p data-skills-rise className="mt-6 max-w-[46ch] text-sm leading-[1.75] text-slate-400 sm:text-[15px]">
+            I bring together interactive frontend interfaces, smooth 3D motion, and dependable backend logic to turn
+            ideas into clear, reliable digital products.
+          </p>
+
+          <ul data-skills-rise className="mt-8 flex flex-wrap gap-2.5">
+            {FOCUS_PILLS.map((pill) => (
+              <li
+                key={pill}
+                className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-slate-900/70 px-3.5 py-1.5 text-[13px] text-slate-300 backdrop-blur-sm"
+              >
+                <span aria-hidden="true" className="h-1 w-1 rounded-full bg-cyan-400/70" />
+                {pill}
+              </li>
+            ))}
+          </ul>
         </div>
 
-        {/*
-          The heading carries no `text-*` utility on purpose. `app/globals.css`
-          sets a font-size on bare `h2` OUTSIDE any @layer, and unlayered rules
-          beat Tailwind's layered utilities, so a size class on the element
-          itself is silently dropped. The spans are the size carriers.
-        */}
-        <h2 data-skills-reveal className="mt-5 text-balance">
-          <span className="block text-[2.25rem] font-black uppercase leading-[1.03] tracking-tight text-white sm:text-[3rem] xl:text-[3.55rem]">
-            Skills &amp;
-          </span>
-          <span className="block text-[2.25rem] font-black uppercase leading-[1.03] tracking-tight text-cyan-400 drop-shadow-[0_0_24px_rgba(34,211,238,0.28)] sm:text-[3rem] xl:text-[3.55rem]">
-            Technologies.
-          </span>
-        </h2>
-
-        <p
-          data-skills-reveal
-          className="mt-6 max-w-2xl text-base font-medium leading-relaxed text-slate-100 sm:text-lg"
-        >
-          A collection of technologies I use to build, test, and improve modern web
-          applications.
-        </p>
-
-        {/* ============ BODY ============ */}
-        <div className="mt-12 grid gap-8 lg:grid-cols-[minmax(0,0.72fr)_minmax(14rem,0.28fr)] lg:items-stretch">
+        {/* -------------------------------------------------- *
+         * Right column — orbital diorama
+         * -------------------------------------------------- */}
+        <div className="relative min-w-0 lg:col-span-7">
           <div
-            data-skills-reveal
-            className={cn(GLASS, "min-w-0 p-6 hover:border-cyan-400/45 md:p-8")}
+            aria-hidden="true"
+            className="pointer-events-none absolute left-1/2 top-1/2 z-0 hidden -translate-x-1/2 -translate-y-1/2 lg:block"
           >
-            <div className="mb-7 flex flex-wrap items-center justify-between gap-4">
-              <div className="flex items-center gap-3">
-                <span className="grid h-10 w-10 place-items-center rounded-xl border border-cyan-300/25 bg-cyan-400/10 text-cyan-300">
-                  <Cpu size={18} aria-hidden="true" />
-                </span>
-                <div>
-                  <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-cyan-300/80">
-                    Capability matrix
-                  </p>
-                  <p className="mt-1 text-sm text-slate-300/85">
-                    Explore the technologies behind my work.
-                  </p>
-                </div>
+            <OrbitalCore />
+          </div>
+
+          <div className="relative z-10 flex flex-col gap-10 pt-7 lg:gap-8">
+            <div className="grid grid-cols-1 gap-10 lg:grid-cols-2 lg:gap-6">
+              <div className="min-w-0 lg:mt-4">
+                <DomainCardView card={CARDS[0]} filter={filter} onPointerMove={handlePointerMove} />
               </div>
-              <span className="inline-flex items-center gap-2 rounded-full border border-emerald-300/25 bg-emerald-400/10 px-3 py-1.5 font-mono text-[9px] uppercase tracking-[0.18em] text-emerald-300">
-                <Radio size={11} aria-hidden="true" />
-                Actively used
-              </span>
+              <div className="min-w-0 lg:-mt-4">
+                <DomainCardView card={CARDS[1]} filter={filter} onPointerMove={handlePointerMove} />
+              </div>
+            </div>
+
+            <div className="min-w-0 lg:mx-auto lg:mt-4 lg:w-full lg:max-w-[540px]">
+              <DomainCardView card={CARDS[2]} filter={filter} onPointerMove={handlePointerMove} />
             </div>
 
             <div
-              role="tablist"
-              aria-label="Skill categories"
-              className="flex flex-wrap gap-2 border-b border-cyan-300/15 pb-6"
+              data-skills-rise-card
+              role="group"
+              aria-label="Filter skills by category"
+              className="flex flex-wrap items-center justify-start gap-2 lg:justify-end"
             >
-              {categories.map((category) => {
-                const selected = category === active;
+              {FILTERS.map((item) => {
+                const isActive = filter === item.id;
                 return (
                   <button
-                    key={category}
+                    key={item.id}
                     type="button"
-                    role="tab"
-                    aria-selected={selected}
+                    onClick={() => setFilter(item.id)}
+                    aria-pressed={isActive}
                     className={cn(
-                      "rounded-full border px-3.5 py-2 text-sm transition-[border-color,background-color,color,box-shadow] duration-[var(--motion-micro)]",
-                      selected
-                        ? "border-cyan-400/45 bg-cyan-400/15 text-cyan-50 shadow-[0_0_24px_-8px_rgba(34,211,238,0.85)]"
-                        : "border-white/10 bg-slate-900/60 text-slate-300/70 hover:border-cyan-400/40 hover:bg-slate-900/80 hover:text-white",
+                      "rounded-full border px-3 py-1.5 font-mono text-xs tracking-wider sm:text-[13px]",
+                      "transition-[color,background-color,border-color,box-shadow] duration-200 ease-out",
+                      isActive
+                        ? "border-cyan-400/45 bg-cyan-400/12 text-cyan-300 shadow-[0_0_16px_rgba(34,211,238,0.2)]"
+                        : "border-white/10 text-slate-400 hover:text-slate-200",
                     )}
-                    onClick={() => setActive(category)}
                   >
-                    {category}
+                    {item.label}
                   </button>
                 );
               })}
             </div>
-
-            <ul className="mt-6 flex flex-wrap gap-2" aria-label="Core strengths">
-              {coreStrengths.map((item) => (
-                <li
-                  key={item}
-                  className="inline-flex items-center rounded-lg border border-cyan-300/20 bg-slate-900/70 px-3 py-1.5 font-mono text-[11px] uppercase tracking-[0.14em] text-cyan-200/90"
-                >
-                  {item}
-                </li>
-              ))}
-            </ul>
-
-            <ul
-              role="tabpanel"
-              className="mt-8 grid gap-2 sm:grid-cols-2 xl:grid-cols-3"
-              aria-label={`${active} skills`}
-            >
-              {items.map((skill, index) => (
-                <li
-                  key={skill.id}
-                  className="flex items-center gap-3 rounded-xl border border-white/10 bg-slate-900/65 px-3.5 py-3 text-sm text-slate-200 backdrop-blur-md transition-colors duration-300 hover:border-cyan-400/45 hover:text-white"
-                >
-                  <span className="font-mono text-[10px] text-cyan-300/70">
-                    {String(index + 1).padStart(2, "0")}
-                  </span>
-                  <span>{skill.name}</span>
-                </li>
-              ))}
-            </ul>
           </div>
-
-          <aside
-            data-skills-reveal
-            className={cn(
-              GLASS,
-              "relative flex min-h-[24rem] items-center justify-center overflow-hidden hover:border-cyan-400/45",
-            )}
-            aria-label="Data core destination"
-          >
-            <div
-              className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(34,211,238,0.14),transparent_48%)]"
-              aria-hidden="true"
-            />
-            <div className="relative grid h-52 w-52 place-items-center rounded-full border border-cyan-300/20">
-              <div className="absolute inset-5 rounded-full border border-dashed border-cyan-300/25" />
-              <div className="absolute inset-12 rounded-full border border-cyan-200/20 shadow-[0_0_45px_rgba(34,211,238,0.14)]" />
-              <div className="text-center">
-                <p className="font-mono text-[10px] uppercase tracking-[0.28em] text-cyan-300">
-                  Toolkit
-                </p>
-                <p className="mt-2 font-mono text-[9px] uppercase tracking-[0.18em] text-slate-400">
-                  Build · Test · Ship
-                </p>
-              </div>
-            </div>
-            <div className="absolute inset-x-6 bottom-6 flex items-center justify-between font-mono text-[9px] uppercase tracking-[0.18em] text-slate-400">
-              <span>Practical stack</span>
-              <span>Skills</span>
-            </div>
-          </aside>
         </div>
-
-        <p data-skills-reveal className="mt-10 text-base text-slate-300/85">
-          Always learning. Always improving. Always building.
-        </p>
       </div>
     </section>
   );

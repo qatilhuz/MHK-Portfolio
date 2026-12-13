@@ -120,15 +120,21 @@ const CAPABILITIES: readonly Capability[] = [
  * is kept because the shared cyber rain is still moving behind the whole
  * column and a thinner glass lets it strobe through the body copy.
  *
- * At `lg` the padding tightens to `px-5 py-3` and the card becomes a row -
+ * At `lg` the padding tightens to `px-5 py-2.5` and the card becomes a row -
  * index in a gutter, text beside it - because five cards and their 3px gaps
- * now have to live inside one viewport height at the same time. The measured
- * worst case (card 01 at 1024px wide, where its body wraps to three lines) is
- * 122px against a 135px budget on a 768px-tall laptop.
+ * have to live inside one viewport height at the same time.
+ *
+ * The type step up to 18px/14.5px waits for `2xl`, not `xl`. At 1280 the
+ * column is only about 110px wider than at 1024, so bumping the body there
+ * pushes card 03 onto a third line and costs more height than the extra
+ * width buys - measured, that combination overflowed a 768px laptop by 9px.
+ * Holding the larger sizes until 1536 keeps every card at two lines from
+ * 1280 up. Worst case is now card 01 at 1024px wide, where its body does
+ * wrap to three lines: 126px against a 135px budget at 768px tall.
  */
 const CARD_SURFACE = [
   "relative flex items-start gap-4 rounded-2xl p-6 sm:p-7",
-  "lg:h-full lg:items-center lg:gap-4 lg:rounded-xl lg:px-5 lg:py-3 xl:gap-5 xl:px-6 xl:py-3.5",
+  "lg:h-full lg:items-center lg:gap-4 lg:rounded-xl lg:px-5 lg:py-2.5 2xl:gap-5 2xl:px-6 2xl:py-3",
   "bg-[linear-gradient(145deg,rgba(8,20,34,0.90),rgba(4,11,20,0.94))] backdrop-blur-2xl",
   "border border-cyan-300/30",
   "shadow-[inset_0_1px_0_0_rgba(165,243,252,0.28),0_20px_50px_-12px_rgba(0,0,0,0.8),0_0_28px_-6px_rgba(34,211,238,0.18)]",
@@ -197,8 +203,18 @@ export function CapabilitiesSection() {
          * single transform writer: in Tailwind v4 `translate-*` and `rotate-*`
          * emit the standalone `translate:`/`rotate:` properties, which stack
          * on top of GSAP's `transform` matrix rather than yielding to it.
+         *
+         * NOTHING DIMS. `y` is the only property that changes between the
+         * start and the end of a rise. Every card is pinned to `opacity: 1`
+         * and `scale: 1` at the set and again in every tween's end state, so
+         * a card that docked thirty frames ago looks exactly as bright and as
+         * large as the one still on its way up. An earlier build pushed
+         * settled cards back to 0.65 and then 0.35 opacity with a scale-down
+         * and a negative y nudge, which is what made them read as disabled.
+         * Those tweens are gone; the explicit 1s here are what keep them gone
+         * if anyone reaches for a stagger later.
          */
-        gsap.set(cards, { y: () => window.innerHeight + CARD_ENTRY_OFFSET, opacity: 1 });
+        gsap.set(cards, { y: () => window.innerHeight + CARD_ENTRY_OFFSET, opacity: 1, scale: 1 });
 
         const tl = gsap.timeline({
           scrollTrigger: {
@@ -258,7 +274,7 @@ export function CapabilitiesSection() {
           tl.fromTo(
             card,
             { y: () => window.innerHeight + CARD_ENTRY_OFFSET },
-            { y: 0, duration: 1, ease: "power2.out" },
+            { y: 0, opacity: 1, scale: 1, duration: 1, ease: "power2.out" },
             CASCADE_STARTS[i],
           );
         });
@@ -387,21 +403,21 @@ export function CapabilitiesSection() {
                 <article className={CARD_SURFACE}>
                   <span
                     aria-hidden="true"
-                    className="shrink-0 select-none text-3xl font-black leading-none tracking-tighter text-cyan-200/25 sm:text-4xl lg:text-2xl xl:text-[1.75rem]"
+                    className="shrink-0 select-none text-3xl font-black leading-none tracking-tighter text-cyan-200/25 sm:text-4xl lg:text-[26px] 2xl:text-[30px]"
                   >
                     {item.number}
                   </span>
 
                   <div className="min-w-0 flex-1">
-                    <h3 className="text-lg font-bold leading-snug tracking-tight text-white sm:text-xl lg:text-[15px] lg:leading-[1.25] xl:text-base">
+                    <h3 className="text-[19px] font-bold leading-snug tracking-tight text-white sm:text-[21px] lg:text-[17px] lg:leading-[1.25] 2xl:text-[18px]">
                       {item.title}
                     </h3>
 
-                    <p className="mt-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-cyan-300 drop-shadow-[0_0_8px_rgba(34,211,238,0.5)] sm:text-[11px] lg:mt-0.5 lg:text-[9px] lg:tracking-[0.1em] xl:text-[10px] xl:tracking-[0.14em]">
+                    <p className="mt-1.5 font-mono text-[11px] font-semibold uppercase tracking-[0.18em] text-cyan-300 drop-shadow-[0_0_8px_rgba(34,211,238,0.5)] sm:text-[12px] lg:mt-0.5 lg:text-[10px] lg:tracking-[0.1em] 2xl:text-[11px] 2xl:tracking-[0.14em]">
                       {item.label}
                     </p>
 
-                    <p className="mt-2 text-sm leading-[1.6] text-slate-300/85 lg:mt-1.5 lg:text-[12.5px] lg:leading-[1.5] xl:text-[13px]">
+                    <p className="mt-2 text-[15px] leading-[1.6] text-slate-300/85 lg:mt-1.5 lg:text-[13.5px] lg:leading-[1.5] 2xl:text-[14.5px]">
                       {item.body}
                     </p>
                   </div>

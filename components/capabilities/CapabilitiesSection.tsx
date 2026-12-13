@@ -8,10 +8,13 @@ import { motionEngine, prefersReducedMotion } from "@/lib/motion/engine";
  * Section 03 - Capabilities.
  *
  * On desktop the whole viewport locks in place when this section reaches the
- * top of the screen. The left column never moves; the right column is a fixed
- * stage where cards 01 -> 05 fly up one at a time and stack on each other.
- * When the deck is complete the pin releases and the page continues into
- * Section 04.
+ * top of the screen. The left column never moves. The right column is a
+ * full-height dock: cards 01 -> 05 rise from below the fold one after another
+ * and come to rest in a single vertical column, each sitting 3px under the
+ * one before it. Nothing overlaps - every card's resting place is simply its
+ * natural position in the flex column, and the only thing GSAP animates is
+ * how far below that position the card is currently sitting. When the deck is
+ * complete the pin releases and the page continues into Section 04.
  *
  * WHY THIS SECTION USED TO VANISH THE INSTANT IT PINNED, AND WHY IT NO LONGER
  * DOES. This is the whole reason for `pinType: "transform"` below, so it is
@@ -45,8 +48,8 @@ import { motionEngine, prefersReducedMotion } from "@/lib/motion/engine";
  * top of the viewport" and started meaning "the top of the spatial root",
  * which is the top of the document. The section was duly teleported a couple
  * of viewports above the scroll position and disappeared. `position: sticky`,
- * used by the previous build of this section, is immune to that - which is
- * why the bug only appeared when the pin was introduced.
+ * used by an earlier build of this section, is immune to that - which is why
+ * the bug only appeared when the pin was introduced.
  *
  * The fix is `pinType: "transform"`: GSAP leaves the element in normal flow
  * and translates it to hold it still instead of taking it out of flow. No
@@ -61,7 +64,7 @@ import { motionEngine, prefersReducedMotion } from "@/lib/motion/engine";
  * position instead of fighting it.
  *
  * RAIN COVERAGE. `pinSpacing: true` leaves a spacer the height of the pinned
- * runway inside the rain wrapper, so the wrapper grows by the full 175% and
+ * runway inside the rain wrapper, so the wrapper grows by the full runway and
  * the rain canvas - `absolute inset-0` of that wrapper - stretches over the
  * entire runway on its own, then stops exactly where Section 04 begins. With
  * transform pinning the section also stays inside that spacer at all times,
@@ -74,10 +77,6 @@ type Capability = {
   label: string;
   title: string;
   body: string;
-  /** Stacking order: later cards land on top of earlier ones. */
-  z: string;
-  /** Resting tilt, applied by GSAP - see the note on transform ownership. */
-  rotation: number;
 };
 
 const CAPABILITIES: readonly Capability[] = [
@@ -86,79 +85,83 @@ const CAPABILITIES: readonly Capability[] = [
     label: "PRODUCTS  /  WEB APPLICATIONS",
     title: "Digital products & web applications",
     body: "Turn an idea into a useful digital experience. Build responsive web applications that make important tasks clear, accessible, and easy to complete.",
-    z: "z-10",
-    rotation: -1.4,
   },
   {
     number: "02",
     label: "PLATFORMS  /  DASHBOARDS",
     title: "Business platforms & dashboards",
     body: "Bring information, everyday actions, and operational workflows into a clearer space. Make complex processes easier to understand and manage.",
-    z: "z-20",
-    rotation: 1.5,
   },
   {
     number: "03",
     label: "BACKEND  /  APIS  /  DATA",
     title: "Backend systems & API integration",
     body: "Connect the experience to the logic behind it. Build and integrate application functionality, APIs, and data flows that help software work as one system.",
-    z: "z-30",
-    rotation: -1.7,
   },
   {
     number: "04",
     label: "WORKFLOWS  /  INTEGRATIONS",
     title: "Workflow automation & integrations",
     body: "Reduce avoidable repetition by connecting tools and simplifying routine steps. Focus on practical improvements that make work flow more smoothly.",
-    z: "z-40",
-    rotation: 1.3,
   },
   {
     number: "05",
     label: "TESTING  /  QUALITY  /  RELIABILITY",
     title: "Software quality & testing",
     body: "Look beyond whether a feature works once. Check user flows, investigate unexpected behaviour, and improve the reliability of the overall experience.",
-    z: "z-50",
-    rotation: -0.9,
   },
 ];
 
 /**
- * The frosted dark-cyan glass, unchanged in character but taken to >=0.90
- * alpha. Every card in a stack is read against another card rather than
- * against the rain, and the card underneath is still lit at 0.35 opacity, so
- * anything lighter would let its headline ghost through the top card. At 0.90
- * over a 2xl backdrop blur the residual bleed is a fraction of a percent.
+ * The frosted dark-cyan glass, unchanged in character.
+ *
+ * The geometry is what changed: the cards no longer sit on top of one another
+ * so they no longer need to be read through each other, but the >=0.90 alpha
+ * is kept because the shared cyber rain is still moving behind the whole
+ * column and a thinner glass lets it strobe through the body copy.
+ *
+ * At `lg` the padding tightens to `px-5 py-3` and the card becomes a row -
+ * index in a gutter, text beside it - because five cards and their 3px gaps
+ * now have to live inside one viewport height at the same time. The measured
+ * worst case (card 01 at 1024px wide, where its body wraps to three lines) is
+ * 122px against a 135px budget on a 768px-tall laptop.
  */
 const CARD_SURFACE = [
-  "relative flex flex-col rounded-2xl p-6 sm:p-7",
+  "relative flex items-start gap-4 rounded-2xl p-6 sm:p-7",
+  "lg:h-full lg:items-center lg:gap-4 lg:rounded-xl lg:px-5 lg:py-3 xl:gap-5 xl:px-6 xl:py-3.5",
   "bg-[linear-gradient(145deg,rgba(8,20,34,0.90),rgba(4,11,20,0.94))] backdrop-blur-2xl",
   "border border-cyan-300/30",
   "shadow-[inset_0_1px_0_0_rgba(165,243,252,0.28),0_20px_50px_-12px_rgba(0,0,0,0.8),0_0_28px_-6px_rgba(34,211,238,0.18)]",
 ].join(" ");
 
 /**
- * Desktop card geometry. `inset-0 + m-auto + h-fit` centres an absolutely
- * positioned card in the stage using nothing but the box model. The obvious
- * alternative - `top-1/2 -translate-y-1/2` - would put a CSS transform on the
- * exact element GSAP animates, and in Tailwind v4 `-translate-y-1/2` compiles
- * to the standalone `translate:` property, which COMPOUNDS with GSAP's
- * `transform` instead of being overridden by it. The card would sit half its
- * height off target for the entire animation.
+ * How far below its docked position a card waits, on top of a full viewport
+ * height. Every card starts one screen plus this margin below where it lands,
+ * so none of them is ever visible before its turn - the section is
+ * `overflow-hidden`, so they are simply clipped until they rise into it.
  */
-const CARD_STAGE_POSITION =
-  "motion-safe:lg:absolute motion-safe:lg:inset-0 motion-safe:lg:m-auto motion-safe:lg:h-fit motion-safe:lg:max-w-[540px]";
+const CARD_ENTRY_OFFSET = 80;
 
 /**
- * How far below its resting place a card waits before it rises, in px.
+ * The cascade, expressed as the brief states it: each card starts once the
+ * previous one is a given fraction of the way through its own rise.
  *
- * Fixed rather than viewport-relative on purpose: the travel distance is
- * what sets how fast the move reads, and tying it to vh would make the
- * animation feel slower on a tall monitor than a short one for the same
- * amount of scrolling. 220 clears the ~250px card almost exactly, so each
- * one enters from just under the stage instead of from off-screen.
+ *   02 at 70% of 01   ->  0.00 + 0.70 = 0.70
+ *   03 at 60% of 02   ->  0.70 + 0.60 = 1.30
+ *   04 at 50% of 03   ->  1.30 + 0.50 = 1.80
+ *   05 at 40% of 04   ->  1.80 + 0.40 = 2.20
+ *
+ * Every rise is one timeline unit long, so these fractions are fractions of
+ * elapsed time. Under `power2.out` a card has already covered 1-(1-t)^2 of
+ * its distance at time t, so when 02 launches at 70% of 01's time, 01 is
+ * actually 91% of the way home and visually all but docked. The series
+ * accelerates: the gap between launches shrinks 0.70 -> 0.60 -> 0.50 -> 0.40,
+ * so the column fills faster the fuller it gets.
  */
-const CARD_ENTRY_Y = 220;
+const CASCADE_STARTS = [0, 0.7, 1.3, 1.8, 2.2] as const;
+
+/** Stillness on the completed column before the pin releases. */
+const SETTLE = 0.25;
 
 export function CapabilitiesSection() {
   const sectionRef = useRef<HTMLElement>(null);
@@ -181,49 +184,31 @@ export function CapabilitiesSection() {
       mm = gsap.matchMedia();
 
       mm.add("(min-width: 1024px)", () => {
-        const cards = gsap.utils.toArray<HTMLElement>("[data-stack-card]");
+        const cards = gsap.utils.toArray<HTMLElement>("[data-dock-card]");
         if (cards.length !== CAPABILITIES.length) return;
-        const [card01, card02, card03, card04, card05] = cards;
 
         /**
-         * Initial states. Card 01 rests on the stage; 02-05 wait just below
-         * it - CARD_ENTRY_Y, not a viewport-and-a-bit.
+         * Each card's docked position is its natural position in the flex
+         * column - `y: 0`. Nothing is absolutely positioned and nothing is
+         * rotated, which is what makes the 3px gaps uniform and razor-sharp:
+         * they are literally `gap-[3px]`, not a number GSAP has to maintain.
          *
-         * The old `y: "115vh"` was the main source of dead scroll: more than
-         * half of each card's tween was spent crossing empty space nobody
-         * could see, so the runway had to be enormous to give the visible
-         * part of the move any room. Starting 220px out means the entire
-         * tween is on-screen travel. They are held at `opacity: 0` because
-         * at that distance they would otherwise be plainly visible stacked
-         * under the stage, and each one snaps in over a quarter of its rise
-         * so it is solid for the remaining three quarters rather than
-         * ghosting over the card beneath it.
-         *
-         * Both the resting tilt and the travel are written by GSAP rather
-         * than by CSS classes. A single element must have a single transform
-         * writer: in Tailwind v4 `rotate-*` and `translate-*` emit the
-         * standalone `rotate:`/`translate:` properties, which stack on top of
-         * GSAP's `transform` matrix rather than yielding to it.
+         * The travel is written by GSAP alone. A single element must have a
+         * single transform writer: in Tailwind v4 `translate-*` and `rotate-*`
+         * emit the standalone `translate:`/`rotate:` properties, which stack
+         * on top of GSAP's `transform` matrix rather than yielding to it.
          */
-        cards.forEach((card, i) => {
-          gsap.set(card, {
-            y: i === 0 ? 0 : CARD_ENTRY_Y,
-            scale: 1,
-            rotation: CAPABILITIES[i].rotation,
-            opacity: i === 0 ? 1 : 0,
-          });
-        });
+        gsap.set(cards, { y: () => window.innerHeight + CARD_ENTRY_OFFSET, opacity: 1 });
 
         const tl = gsap.timeline({
           scrollTrigger: {
             trigger: section,
-            // The section is exactly h-screen, so "+=175%" - which GSAP
-            // resolves against the TRIGGER's height, not the viewport's -
-            // is an unambiguous 175vh of runway. Over the 3.49 timeline
-            // units below that is 50vh per unit: a card lands every 39vh,
-            // down from 70vh, with nothing idle between them.
+            // The section is exactly h-screen, so "+=225%" - which GSAP
+            // resolves against the TRIGGER's height, not the viewport's - is
+            // an unambiguous 225vh of runway. The timeline runs 3.45 units
+            // (05 ends at 3.20, plus the settle), so one unit is ~65vh.
             start: "top top",
-            end: "+=175%",
+            end: "+=225%",
             pin: true,
             pinSpacing: true,
             // See the note at the top of this file. An ancestor
@@ -234,19 +219,34 @@ export function CapabilitiesSection() {
             // the viewport and threw it off-screen. Transform pinning keeps
             // the element in flow and is immune to that.
             pinType: "transform",
-            scrub: 0.35,
+            scrub: 0.45,
             anticipatePin: 1,
+            /**
+             * Re-measure on every refresh. The start offset of every card is
+             * `window.innerHeight + 80`, which is only correct for the
+             * viewport that was on screen when the timeline was built - on a
+             * resize or an orientation change it is stale, and the cards
+             * would either start partly visible or overshoot their dock.
+             *
+             * This is also exactly why the rises below are `fromTo` and not
+             * `to`. Invalidating a plain `to` makes it re-record its START
+             * from wherever the element happens to be at that moment, which
+             * mid-scroll is some arbitrary point on the runway. A `fromTo`
+             * with a function-based `from` re-evaluates the function instead,
+             * so it picks up the new viewport height and nothing else.
+             */
+            invalidateOnRefresh: true,
             /**
              * This section must be measured before anything below it.
              *
-             * `pinSpacing` inserts 175vh of spacer here, so every start/end
-             * further down the page depends on this trigger having been
-             * refreshed first. ScrollTrigger will not sort its triggers at
-             * all unless at least one declares a priority (`"refreshPriority"
-             * in vars` sets the internal `_sort` flag), and without a sort it
-             * refreshes in creation order - which is inverted here, because
-             * the reel below builds its triggers in a layout effect while
-             * this one builds in a passive effect.
+             * `pinSpacing` inserts the whole runway as a spacer here, so every
+             * start/end further down the page depends on this trigger having
+             * been refreshed first. ScrollTrigger will not sort its triggers
+             * at all unless at least one declares a priority
+             * (`"refreshPriority" in vars` sets the internal `_sort` flag),
+             * and without a sort it refreshes in creation order - which is
+             * inverted here, because the reel below builds its triggers in a
+             * layout effect while this one builds in a passive effect.
              *
              * 2 against the reel's 1: higher refreshes first.
              */
@@ -254,60 +254,29 @@ export function CapabilitiesSection() {
           },
         });
 
-        /**
-         * No lead-in tween. Card 02 starts at t=0, so the first pixel of
-         * scroll after the pin engages already moves it - there is nothing
-         * to wait through.
-         *
-         * Each following step is positioned at `"stepN-=0.22"`. GSAP resolves
-         * that by creating the label at the timeline's CURRENT duration and
-         * then subtracting (gsap-core `_parsePosition`: `i > 1` recurses on
-         * the bare label, and an unknown label is written at
-         * `clippedDuration`). So every step begins 0.22 before the previous
-         * one finishes, and the next card is already rising as the one below
-         * it settles - back-to-back rather than one-then-pause-then-next.
-         *
-         * Timeline: 0 / 0.78 / 1.56 / 2.34, last tween ending at 3.34, plus
-         * 0.15 of settle = 3.49 units across 175vh. One unit is 50vh, so a
-         * card lands every 39vh with 8vh of stillness before the release.
-         */
+        cards.forEach((card, i) => {
+          tl.fromTo(
+            card,
+            { y: () => window.innerHeight + CARD_ENTRY_OFFSET },
+            { y: 0, duration: 1, ease: "power2.out" },
+            CASCADE_STARTS[i],
+          );
+        });
 
-        // 02 over 01 - immediate.
-        tl.to(card01, { scale: 0.95, y: -14, opacity: 0.65, duration: 1, ease: "power2.out" }, "step2")
-          .to(card02, { y: 0, duration: 1, ease: "power2.out" }, "step2")
-          .to(card02, { opacity: 1, duration: 0.25, ease: "power1.out" }, "step2");
-
-        // 03 over 02.
-        tl.to(card01, { scale: 0.91, y: -26, opacity: 0.35, duration: 1, ease: "power2.out" }, "step3-=0.22")
-          .to(card02, { scale: 0.95, y: -14, opacity: 0.65, duration: 1, ease: "power2.out" }, "step3-=0.22")
-          .to(card03, { y: 0, duration: 1, ease: "power2.out" }, "step3-=0.22")
-          .to(card03, { opacity: 1, duration: 0.25, ease: "power1.out" }, "step3-=0.22");
-
-        // 04 over 03.
-        tl.to(card02, { scale: 0.91, y: -26, opacity: 0.35, duration: 1, ease: "power2.out" }, "step4-=0.22")
-          .to(card03, { scale: 0.95, y: -14, opacity: 0.65, duration: 1, ease: "power2.out" }, "step4-=0.22")
-          .to(card04, { y: 0, duration: 1, ease: "power2.out" }, "step4-=0.22")
-          .to(card04, { opacity: 1, duration: 0.25, ease: "power1.out" }, "step4-=0.22");
-
-        // 05 over 04.
-        tl.to(card03, { scale: 0.91, y: -26, opacity: 0.35, duration: 1, ease: "power2.out" }, "step5-=0.22")
-          .to(card04, { scale: 0.95, y: -14, opacity: 0.65, duration: 1, ease: "power2.out" }, "step5-=0.22")
-          .to(card05, { y: 0, duration: 1, ease: "power2.out" }, "step5-=0.22")
-          .to(card05, { opacity: 1, duration: 0.25, ease: "power1.out" }, "step5-=0.22");
-
-        // Brief settle on the completed deck before the viewport unlocks.
-        tl.to({}, { duration: 0.15 });
+        // Stillness on the finished column before the viewport unlocks into
+        // Section 04.
+        tl.to({}, { duration: SETTLE });
 
         return () => {
           gsap.set(cards, { clearProps: "all" });
         };
       });
 
-      // Below lg nothing is pinned and nothing is stacked - five reading-length
-      // cards cannot overlap legibly inside a phone viewport, and trapping the
+      // Below lg nothing is pinned and nothing is docked - five
+      // reading-length cards cannot share a phone viewport, and trapping the
       // scroll there would be worse. Plain vertical list, transforms cleared.
       mm.add("(max-width: 1023px)", () => {
-        gsap.set("[data-stack-card]", { clearProps: "all" });
+        gsap.set("[data-dock-card]", { clearProps: "all" });
       });
     }, section);
 
@@ -342,6 +311,11 @@ export function CapabilitiesSection() {
         here is the difference between "above the rain" and "behind it" the
         moment that happens. `w-full` keeps the width from collapsing when
         GSAP measures the element for the pin spacer.
+
+        `overflow-hidden` is what hides the waiting cards: they sit a full
+        viewport below their dock, inside a box that is exactly one viewport
+        tall, so they are clipped until they rise into it. No opacity trick
+        is needed and none is used.
       */
       className="relative isolate z-20 w-full motion-safe:lg:flex motion-safe:lg:h-screen motion-safe:lg:items-center motion-safe:lg:overflow-hidden"
     >
@@ -355,7 +329,7 @@ export function CapabilitiesSection() {
         className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(ellipse_58%_40%_at_50%_18%,rgba(2,6,23,0.5),transparent_72%)]"
       />
 
-      <div className="mx-auto w-full max-w-[1380px] px-6 py-24 sm:px-12 lg:grid lg:grid-cols-12 lg:items-center lg:gap-12 lg:px-16 motion-safe:lg:py-0">
+      <div className="mx-auto w-full max-w-[1380px] px-6 py-24 sm:px-12 lg:grid lg:grid-cols-12 lg:items-center lg:gap-12 lg:px-16 motion-safe:lg:h-full motion-safe:lg:py-0">
         {/* ---- col-span-5 : locked in place, never moves ---- */}
         <div className="flex flex-col justify-center lg:col-span-5">
           <p className="font-mono text-xs uppercase tracking-[0.26em] text-cyan-400 sm:text-sm">
@@ -363,28 +337,12 @@ export function CapabilitiesSection() {
           </p>
 
           {/*
-            No font-size or font-weight utility on the <h2>. The rule in
-            app/globals.css sits outside any cascade layer and Tailwind emits
-            utilities inside @layer utilities, so unlayered wins and anything
-            set here would be dropped. The element keeps the site's standard
-            section-heading scale and the spans carry the weight and the
-            white/cyan split.
-          */}
-          {/*
             THE SIZE LIVES ON THE SPANS, NOT THE <h2>. app/globals.css sets
             `h2 { font-size: clamp(1.5rem, 2.4vw, 2rem) }` outside any cascade
             layer, and Tailwind emits utilities inside `@layer utilities` -
             unlayered beats layered regardless of specificity, so any
             `text-*` put on the <h2> itself is silently discarded. The spans
             are not <h2> elements, so nothing competes with them.
-
-            The bump is the real clamp scaled by 1.125 (+12.5%, mid-band of
-            the ~10-15% ask): 24-32px becomes 27-36px. Sizing off the shipped
-            value matters - a literal `lg:text-[3.35rem]` would have been
-            +67% here, because the heading was never `text-5xl` to begin
-            with. At +12.5% the longest word, EXPERIENCE, measures 215px
-            against a 494px column at 1440 and 163px against 345px at 1024,
-            and the line count is unchanged, so nothing clips or reflows.
           */}
           <h2 id="capabilities-heading" className="mt-4 text-balance">
             <span className="text-[clamp(1.6875rem,2.7vw,2.25rem)] font-bold leading-[1.06] text-white">
@@ -409,35 +367,44 @@ export function CapabilitiesSection() {
           </div>
         </div>
 
-        {/* ---- col-span-7 : the card-stacking stage ---- */}
-        <div className="mt-14 lg:col-span-7 lg:mt-0">
-          <ul className="relative flex list-none flex-col gap-6 p-0 motion-safe:lg:block motion-safe:lg:h-[460px]">
+        {/* ---- col-span-7 : the vertical dock ---- */}
+        <div className="mt-14 lg:col-span-7 lg:mt-0 motion-safe:lg:flex motion-safe:lg:h-full motion-safe:lg:flex-col motion-safe:lg:justify-start motion-safe:lg:pb-8 motion-safe:lg:pt-12 motion-safe:xl:pt-16">
+          {/*
+            `flex-1` + `min-h-0` on every card is what guarantees the brief's
+            "all five fit inside 100vh with zero bottom clipping". The five
+            cards divide whatever height is left after the top and bottom
+            padding and the four 3px gaps, so their total is the container
+            height by construction - it cannot overrun at any viewport size,
+            and there is no magic max-height to keep in sync with the copy.
+          */}
+          <ul className="relative flex list-none flex-col gap-3 p-0 motion-safe:lg:min-h-0 motion-safe:lg:flex-1 motion-safe:lg:gap-[3px]">
             {CAPABILITIES.map((item) => (
               <li
                 key={item.number}
-                data-stack-card
-                className={`w-full will-change-transform [backface-visibility:hidden] ${CARD_STAGE_POSITION} ${item.z}`}
+                data-dock-card
+                className="w-full will-change-transform [backface-visibility:hidden] motion-safe:lg:min-h-0 motion-safe:lg:flex-1"
               >
                 <article className={CARD_SURFACE}>
-                  <div className="flex items-start justify-between gap-4">
-                    <span
-                      aria-hidden="true"
-                      className="select-none text-4xl font-black leading-none tracking-tighter text-cyan-200/20 sm:text-5xl"
-                    >
-                      {item.number}
-                    </span>
-                    <span className="text-right font-mono text-[11px] font-semibold uppercase tracking-[0.18em] text-cyan-300 drop-shadow-[0_0_8px_rgba(34,211,238,0.5)] sm:text-xs">
+                  <span
+                    aria-hidden="true"
+                    className="shrink-0 select-none text-3xl font-black leading-none tracking-tighter text-cyan-200/25 sm:text-4xl lg:text-2xl xl:text-[1.75rem]"
+                  >
+                    {item.number}
+                  </span>
+
+                  <div className="min-w-0 flex-1">
+                    <h3 className="text-lg font-bold leading-snug tracking-tight text-white sm:text-xl lg:text-[15px] lg:leading-[1.25] xl:text-base">
+                      {item.title}
+                    </h3>
+
+                    <p className="mt-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-cyan-300 drop-shadow-[0_0_8px_rgba(34,211,238,0.5)] sm:text-[11px] lg:mt-0.5 lg:text-[9px] lg:tracking-[0.1em] xl:text-[10px] xl:tracking-[0.14em]">
                       {item.label}
-                    </span>
+                    </p>
+
+                    <p className="mt-2 text-sm leading-[1.6] text-slate-300/85 lg:mt-1.5 lg:text-[12.5px] lg:leading-[1.5] xl:text-[13px]">
+                      {item.body}
+                    </p>
                   </div>
-
-                  <h3 className="mt-3 text-xl font-bold leading-snug tracking-tight text-white sm:text-2xl">
-                    {item.title}
-                  </h3>
-
-                  <p className="mt-3 text-sm leading-[1.65] text-slate-300/85 sm:text-[15px]">
-                    {item.body}
-                  </p>
                 </article>
               </li>
             ))}

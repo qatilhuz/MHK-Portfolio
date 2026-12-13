@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { motionEngine, prefersReducedMotion } from "@/lib/motion/engine";
 import { RESUME_PUBLIC_PATH } from "@/lib/assets-public";
+import { smoothScrollTo } from "@/lib/motion/scrollTo";
 import { trackEvent } from "@/lib/analytics/client";
 import { siteConfig } from "@/data/site";
 import { skills } from "@/data/skills";
@@ -292,6 +293,41 @@ export function AboutMeHud({
   const [portraitFailed, setPortraitFailed] = useState(false);
 
   const Heading = headingLevel;
+
+  /**
+   * Route in-page jumps through Lenis.
+   *
+   * Lenis owns the scroll position while it runs, so a plain hash navigation
+   * lands as an instant jump that Lenis then overwrites on its next frame -
+   * the page arrives, but with none of the glide every other control on the
+   * site has. `smoothScrollTo` is the app's existing wrapper around the live
+   * instance (the Projects skip button uses the same one) and falls back to
+   * native smooth scrolling when Lenis is not running.
+   *
+   * The href is left intact so the link still works without JS, survives a
+   * middle-click or cmd-click, and - on /about, where these sections do not
+   * exist - simply navigates home instead of being swallowed here.
+   */
+  const handleAnchor = useCallback(
+    (event: React.MouseEvent<HTMLAnchorElement>, selector: string) => {
+      if (
+        event.defaultPrevented ||
+        event.button !== 0 ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.shiftKey ||
+        event.altKey
+      ) {
+        return;
+      }
+      if (!document.querySelector(selector)) return;
+      event.preventDefault();
+      // -1px so the target lands flush under the sticky navbar.
+      smoothScrollTo(selector, { duration: 1.5, offset: -1 });
+      window.history.replaceState(null, "", selector);
+    },
+    [],
+  );
 
   useEffect(() => {
     const section = sectionRef.current;
@@ -782,6 +818,7 @@ export function AboutMeHud({
               */
               <Link
                 href="/#resume"
+                onClick={(event) => handleAnchor(event, "#resume")}
                 className="inline-flex items-center gap-2 rounded-full bg-white px-6 py-3 text-sm font-semibold text-slate-950 shadow-[0_0_24px_rgba(255,255,255,0.22)] transition-all hover:bg-cyan-50"
               >
                 View Resume
@@ -794,6 +831,7 @@ export function AboutMeHud({
 
             <Link
               href="/#contact"
+              onClick={(event) => handleAnchor(event, "#contact")}
               className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-slate-900/80 px-6 py-3 text-sm font-medium text-white transition-all hover:border-cyan-400/50"
             >
               Let&rsquo;s Collaborate
